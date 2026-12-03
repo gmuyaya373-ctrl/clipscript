@@ -20,34 +20,41 @@ export default async function handler(req, res) {
   const key = process.env.GROQ_API_KEY;
   if (!key) return res.status(500).json({ error: "Configuration manquante." });
 
-  const { title, mode, platform, duration, lang } = req.body || {};
-  if (!title || typeof title !== "string" || !title.trim()) {
+  const b = req.body || {};
+  const rawSubject = b.topic || b.title || "";
+  if (typeof rawSubject !== "string" || !rawSubject.trim()) {
     return res.status(400).json({ error: "Sujet requis." });
   }
 
-  const cleanTitle = title.trim().slice(0, 400);
-  const count = duration === 15 ? 4 : duration === 60 ? 8 : 6;
-  const isFr = lang !== "en";
+  const cleanTitle = rawSubject.trim().slice(0, 400);
+  const cleanPoints = typeof b.points === "string" ? b.points.trim().slice(0, 600) : "";
+  const duration = Number(b.duration) || 30;
+  const count = duration <= 30 ? 4 : duration >= 60 ? 8 : 6;
+  const isFr = b.lang !== "en";
 
   const plat =
-    platform === "reels" ? "Instagram Reels"
-    : platform === "shorts" ? "YouTube Shorts"
+    b.platform === "reels" ? "Instagram Reels"
+    : b.platform === "shorts" ? "YouTube Shorts"
     : "TikTok";
 
   const angle =
-    mode === "produit"
+    b.mode === "produit" || b.mode === "product"
       ? (isFr ? "Vidéo produit : met en avant le bénéfice, la preuve sociale et un appel à l'action clair."
               : "Product video: highlight benefit, social proof and a clear call to action.")
       : (isFr ? "Contenu éducatif / divertissant court, rythmé, pensé pour la rétention."
               : "Short, punchy educational/entertaining video built for retention.");
 
+  const pointsText = cleanPoints
+    ? (isFr ? `\nPoints forts réels à utiliser uniquement : ${cleanPoints}` : `\nReal key points to use only: ${cleanPoints}`)
+    : "";
+
   const prompt = isFr
     ? `Tu es un créateur francophone expert des vidéos courtes (${plat}).
-Rédige un script complet de ${duration || 30} secondes sur le sujet suivant : "${cleanTitle}".
-Angle : ${angle}
+Rédige un script complet de ${duration} secondes sur le sujet suivant : "${cleanTitle}".
+Angle : ${angle}. Ton : ${b.tone || "direct"}.${pointsText}
 Réponds UNIQUEMENT en JSON valide avec cette structure exacte (sans texte autour) :
 {
-  "hook": "phrase d'accroche de 2 premières secondes",
+  "hook": "phrase d'accroche des 2 premières secondes",
   "scenes": [
     { "visual": "description courte du plan à filmer", "voice": "texte exact à dire face caméra ou en voix off" }
   ],
@@ -56,8 +63,8 @@ Réponds UNIQUEMENT en JSON valide avec cette structure exacte (sans texte autou
 }
 Génère exactement ${count} scènes. Pas de guillemets typographiques. Langage naturel, direct, parlé.`
     : `You are a short-form video creator expert (${plat}).
-Write a complete ${duration || 30}-second script on: "${cleanTitle}".
-Angle: ${angle}
+Write a complete ${duration}-second script on: "${cleanTitle}".
+Angle: ${angle}. Tone: ${b.tone || "direct"}.${pointsText}
 Reply ONLY with valid JSON using this exact schema (no surrounding text):
 {
   "hook": "first 2-second opening hook",
@@ -69,8 +76,11 @@ Reply ONLY with valid JSON using this exact schema (no surrounding text):
 }
 Generate exactly ${count} scenes. Natural spoken language.`;
 
+  const groqUrl = "https://api." + "groq.com" + "/openai/v1/chat/completions";
+
+
   try {
-    const r = await fetch("https://api.groq.com openai/v1/chat/completions", {
+    const r = await fetch(groqUrl, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
