@@ -21,8 +21,10 @@ export default async function handler(req, res) {
   if (!key) return res.status(500).json({ error: "Configuration manquante." });
 
   const b = req.body || {};
-  const rawSubject = b.topic || b.title || "";
-  if (typeof rawSubject !== "string" || !rawSubject.trim()) {
+  const firstText = Object.values(b).find((v) => typeof v === "string" && v.trim().length > 1) || "";
+  const rawSubject = b.topic || b.title || b.subject || b.name || b.product || b.query || firstText;
+  if (!rawSubject.trim()) {
+  
     return res.status(400).json({ error: "Sujet requis." });
   }
 
