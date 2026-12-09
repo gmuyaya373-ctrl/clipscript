@@ -312,7 +312,7 @@ $("go").onclick = async () => {
     if (ST.autoVideo) { ST.autoVideo = false; makeVideo(d); }
   } catch (e) { ST.autoVideo = false; $("err").textContent = e.message || "Erreur. Réessaie."; }
   btn.disabled = false; btn.textContent = "Générer le script";
-;
+};
 
 $("speak").onclick = () => {
   if (!ST.cur || !window.speechSynthesis) { $("speak").textContent = "Voix non disponible"; return; }
@@ -326,7 +326,7 @@ $("speak").onclick = () => {
     u.rate = 1;
     speechSynthesis.speak(u);
   });
-;
+};
 $("copy").onclick = async () => {
   try { await navigator.clipboard.writeText(fullText(ST.cur)); $("copy").textContent = "Copié ✓"; } catch {}
   setTimeout(() => ($("copy").textContent = "Copier tout"), 1800);
