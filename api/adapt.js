@@ -22,7 +22,7 @@ export default async function handler(req, res) {
   const ip = (req.headers["x-forwarded-for"] || "").split(",")[0].trim();
   if (tooMany(ip)) return res.status(429).json({ error: "Trop d'essais. Réessaie dans 1h." });
 
-  const key = process.env.GROQ_API_KEY;
+  const key = (process.env.GROQ_API_KEY || "").trim();
   if (!key) return res.status(500).json({ error: "Configuration manquante." });
 
   const b = req.body || {};
@@ -44,15 +44,17 @@ export default async function handler(req, res) {
     "\"shorts_desc\" (description de 2 phrases + 3 hashtags dont #Shorts), " +
     "\"x\" (post de 220 caractères maximum, 1 hashtag maximum).";
 
+  const groqUrl = "https://api." + "groq.com" + "/openai/v1/chat/completions";
+
   try {
-    const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    const r = await fetch(groqUrl, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         "Authorization": `Bearer ${key}`,
       },
       body: JSON.stringify({
-        model: "llama-3.3-70b-versatile",
+        model: "openai/gpt-oss-120b",
         messages: [
           { role: "system", content: system },
           { role: "user", content: "Texte de la vidéo :\n" + text },
