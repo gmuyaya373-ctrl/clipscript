@@ -312,17 +312,27 @@ $("go").onclick = async () => {
     if (ST.autoVideo) { ST.autoVideo = false; makeVideo(d); }
   } catch (e) { ST.autoVideo = false; $("err").textContent = e.message || "Erreur. Réessaie."; }
   btn.disabled = false; btn.textContent = "Générer le script";
-};
+;
 
 $("speak").onclick = () => {
-  if (!ST.cur || !window.speechSynthesis) { $("speak").textContent = "Voix non disponible ici"; return; }
+  if (!ST.cur || !window.speechSynthesis) { $("speak").textContent = "Voix non disponible"; return; }
   speechSynthesis.cancel();
-  ST.cur.scenes.forEach((s) => { const u = new SpeechSynthesisUtterance(s.voice); u.lang = S.lang === "en" ? "en-US" : "fr-FR"; speechSynthesis.speak(u); });
-};
+  const vs = speechSynthesis.getVoices();
+  const frVoice = vs.find((v) => v.lang && v.lang.toLowerCase().startsWith("fr"));
+  ST.cur.scenes.forEach((s) => {
+    const u = new SpeechSynthesisUtterance(s.voice);
+    u.lang = "fr-FR";
+    if (frVoice) u.voice = frVoice;
+    u.rate = 1;
+    speechSynthesis.speak(u);
+  });
+;
 $("copy").onclick = async () => {
-  try { await navigator.clipboard.writeText(fullText(ST.cur)); $("copy").textContent = "Copié"; } catch (e) { $("copy").textContent = "Copie impossible"; }
+  try { await navigator.clipboard.writeText(fullText(ST.cur)); $("copy").textContent = "Copié ✓"; } catch {}
   setTimeout(() => ($("copy").textContent = "Copier tout"), 1800);
 };
+
+ 
 
 const PL = [["tiktok", "TikTok", 4000], ["reels", "Instagram Reels", 2200], ["shorts_title", "YouTube Shorts · titre", 100], ["shorts_desc", "YouTube Shorts · description", 5000], ["x", "X", 280]];
 $("ago").onclick = async () => {
