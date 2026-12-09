@@ -17,14 +17,13 @@ export default async function handler(req, res) {
     return res.status(429).json({ error: "Trop de requêtes. Réessaie dans 1 heure." });
   }
 
-  const key = process.env.GROQ_API_KEY;
-  if (!key) return res.status(500).json({ error: "Configuration manquante." });
+  const key = (process.env.GROQ_API_KEY || "").trim();
+  if (!key) return res.status(500).json({ error: "Clé GROQ_API_KEY manquante." });
 
   const b = req.body || {};
   const firstText = Object.values(b).find((v) => typeof v === "string" && v.trim().length > 1) || "";
   const rawSubject = b.topic || b.title || b.subject || b.name || b.product || b.query || firstText;
   if (!rawSubject.trim()) {
-  
     return res.status(400).json({ error: "Sujet requis." });
   }
 
@@ -80,7 +79,6 @@ Generate exactly ${count} scenes. Natural spoken language.`;
 
   const groqUrl = "https://api." + "groq.com" + "/openai/v1/chat/completions";
 
-
   try {
     const r = await fetch(groqUrl, {
       method: "POST",
@@ -97,7 +95,8 @@ Generate exactly ${count} scenes. Natural spoken language.`;
     });
 
     if (!r.ok) {
-      return res.status(502).json({ error: "Le service est occupé. Réessaie dans un instant." });
+      const errTxt = await r.text();
+      return res.status(502).json({ error: "Groq " + r.status + " : " + errTxt.slice(0, 140) });
     }
 
     const data = await r.json();
