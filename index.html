@@ -83,7 +83,11 @@ nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;st
     <div id="scenes"></div>
     <p id="caption" style="margin:14px 0 6px"></p>
     <div class="tags" id="tags"></div>
-    <div class="row" style="margin-top:16px">
+    <div class="row" style="margin-top:16px">      <select id="vlang" style="flex:0.8">
+        <option value="fr">Voix FR</option>
+        <option value="en">Voix EN</option>
+      </select>
+
       <button class="ghost" id="speak">Écouter la voix off</button>
       <button class="ghost" id="copy">Copier tout</button>
     </div>
@@ -317,16 +321,23 @@ $("go").onclick = async () => {
 $("speak").onclick = () => {
   if (!ST.cur || !window.speechSynthesis) { $("speak").textContent = "Voix non disponible"; return; }
   speechSynthesis.cancel();
-  const vs = speechSynthesis.getVoices();
-  const frVoice = vs.find((v) => v.lang && v.lang.toLowerCase().startsWith("fr"));
-  ST.cur.scenes.forEach((s) => {
-    const u = new SpeechSynthesisUtterance(s.voice);
-    u.lang = "fr-FR";
-    if (frVoice) u.voice = frVoice;
-    u.rate = 1;
-    speechSynthesis.speak(u);
-  });
+  const isEn = ($("vlang") ? $("vlang").value : S.lang) === "en";
+  const target = isEn ? "en" : "fr";
+  const run = () => {
+    const vs = speechSynthesis.getVoices();
+    const picked = vs.find((v) => v.lang && v.lang.toLowerCase().replace("_", "-").startsWith(target));
+    ST.cur.scenes.forEach((s) => {
+      const u = new SpeechSynthesisUtterance(s.voice);
+      u.lang = isEn ? "en-US" : "fr-FR";
+      if (picked) u.voice = picked;
+      u.rate = 1;
+      speechSynthesis.speak(u);
+    });
+  };
+  if (speechSynthesis.getVoices().length) run();
+  else { speechSynthesis.onvoiceschanged = () => { speechSynthesis.onvoiceschanged = null; run(); }; setTimeout(run, 250); }
 };
+
 $("copy").onclick = async () => {
   try { await navigator.clipboard.writeText(fullText(ST.cur)); $("copy").textContent = "Copié ✓"; } catch {}
   setTimeout(() => ($("copy").textContent = "Copier tout"), 1800);
