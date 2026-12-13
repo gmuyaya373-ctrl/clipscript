@@ -57,7 +57,7 @@ Réponds UNIQUEMENT en JSON valide avec cette structure exacte (sans texte autou
 {
   "hook": "phrase d'accroche des 2 premières secondes",
   "scenes": [
-    { "visual": "description courte du plan à filmer", "voice": "texte exact à dire face caméra ou en voix off" }
+    { "screen": "description courte du plan à filmer", "voice": "texte exact à dire face caméra ou en voix off" }
   ],
   "caption": "légende prête à poster sur ${plat}",
   "hashtags": ["tag1", "tag2", "tag3", "tag4", "tag5"]
@@ -70,7 +70,7 @@ Reply ONLY with valid JSON using this exact schema (no surrounding text):
 {
   "hook": "first 2-second opening hook",
   "scenes": [
-    { "visual": "short shot description", "voice": "exact spoken line" }
+    { "screen": "short shot description", "voice": "exact spoken line" }
   ],
   "caption": "ready-to-post caption for ${plat}",
   "hashtags": ["tag1", "tag2", "tag3", "tag4", "tag5"]
