@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 // api/adapt.js — adapte le texte d'une vidéo du créateur pour chaque plateforme.
 const TONES = {
   direct: "direct et énergique",
@@ -5,6 +6,15 @@ const TONES = {
   story: "storytelling",
   fun: "drôle et léger",
 };
+
+
+function isOwner(req) {
+  const k = process.env.ADMIN_KEY || "";
+  const h = String(req.headers["x-admin-key"] || "");
+  if (!k || !h) return false;
+  const a = Buffer.from(k), b = Buffer.from(h);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
 
 const hits = new Map();
 function tooMany(ip) {
@@ -20,7 +30,7 @@ const cut = (s, n) => (s.length > n ? s.slice(0, n - 1).trimEnd() + "…" : s);
 export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
   const ip = (req.headers["x-forwarded-for"] || "").split(",")[0].trim();
-  if (tooMany(ip)) return res.status(429).json({ error: "Trop d'essais. Réessaie dans 1h." });
+  if (!isOwner(req) && tooMany(ip)) return res.status(429).json({ error: "Trop d'essais. Réessaie dans 1h." });
 
   const key = (process.env.GROQ_API_KEY || "").trim();
   if (!key) return res.status(500).json({ error: "Configuration manquante." });
