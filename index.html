@@ -194,7 +194,12 @@ nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;st
     <button class="ghost" id="inst" style="display:none;width:100%;margin-bottom:10px">Installer sur ce téléphone</button>
     <button class="ghost" id="clear" style="width:100%">Effacer l’historique</button>
     <button class="ghost" id="set-contact" style="width:100%;margin-top:10px">Nous contacter</button>
-    <div class="meta" id="help">Version 1.1</div>
+    <div class="meta" id="help">Version 1.2</div>
+    <div id="own" style="display:none;margin-top:12px">
+      <label for="okey" style="margin-top:0">Accès propriétaire</label>
+      <input id="okey" type="password" autocomplete="off" placeholder="Clé propriétaire">
+      <div class="meta" id="ownnote"></div>
+    </div>
   </div>
 </section>
 
@@ -265,9 +270,11 @@ $("dtone").value = S.tone; $("tone").value = S.tone; $("lang").value = S.lang; $
 ["dtone", "lang"].forEach((id) => ($(id).onchange = () => { S.tone = $("dtone").value; S.lang = $("lang").value; $("tone").value = S.tone; store.set("settings", S); }));
 $("ad").onchange = () => { S.ad = $("ad").checked; store.set("settings", S); };
 
-const bal = () => { let b = store.get("bal", null); if (b === null) { b = FREE_START; store.set("bal", b); } return b; };
+const owner = () => !!store.get("okey", "");
+const hdr = () => { const o = { "Content-Type": "application/json" }; const k = store.get("okey", ""); if (k) o["x-admin-key"] = k; return o; };
+const bal = () => { if (owner()) return 999; let b = store.get("bal", null); if (b === null) { b = FREE_START; store.set("bal", b); } return b; };
 const addCr = (n) => { store.set("bal", bal() + n); refresh(); };
-const spend = (n) => { store.set("bal", Math.max(0, bal() - n)); refresh(); };
+const spend = (n) => { if (owner()) return; store.set("bal", Math.max(0, bal() - n)); refresh(); };
 function refresh() {
   const n = bal(), t = n + " crédit" + (n > 1 ? "s" : "");
   $("bal").textContent = n; $("left").textContent = t; $("aleft").textContent = t;
@@ -301,15 +308,16 @@ $("go").onclick = async () => {
   const btn = $("go"); btn.disabled = true; btn.textContent = "Écriture en cours…";
   try {
     const r = await fetch("/api/generate", {
-      method: "POST", headers: { "Content-Type": "application/json" },
+      method: "POST", headers: hdr(),
       body: JSON.stringify({ product: $("product").value, notes: $("notes").value, platform: ST.plat, duration: ST.dur, tone: $("tone").value, lang: S.lang }),
     });
     const d = await r.json().catch(() => null);
     if (!d) throw new Error("Le serveur n’est pas branché : mets l’application en ligne sur Vercel pour générer.");
     if (!r.ok) throw new Error(d.error || "Erreur.");
     if (S.ad) d.caption = (d.caption + " #pub").trim();
-    d.product = $("product").value.trim(); d.date = new Date().toLocaleDateString("fr-FR");
+    d.product = $("product").value.trim(); d.date = new Date().toLocaleDateString("fr-FR"); d.lang = S.lang;
     show(d);
+    loadImgs(d);
     const h = store.get("hist", []); h.unshift(d); store.set("hist", h.slice(0, 30));
     spend(COST.script);
     $("res").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -318,26 +326,25 @@ $("go").onclick = async () => {
   btn.disabled = false; btn.textContent = "Générer le script";
 };
 
-$("speak").onclick = () => {
-  if (!ST.cur || !window.speechSynthesis) { $("speak").textContent = "Voix non disponible"; return; }
-  speechSynthesis.cancel();
-  const isEn = ($("vlang") ? $("vlang").value : S.lang) === "en";
-  const target = isEn ? "en" : "fr";
-  const run = () => {
-    const vs = speechSynthesis.getVoices();
-    const picked = vs.find((v) => v.lang && v.lang.toLowerCase().replace("_", "-").startsWith(target));
-    ST.cur.scenes.forEach((s) => {
-      const u = new SpeechSynthesisUtterance(s.voice);
-      u.lang = isEn ? "en-US" : "fr-FR";
-      if (picked) u.voice = picked;
-      u.rate = 1;
-      speechSynthesis.speak(u);
-    });
-  };
-  if (speechSynthesis.getVoices().length) run();
-  else { speechSynthesis.onvoiceschanged = () => { speechSynthesis.onvoiceschanged = null; run(); }; setTimeout(run, 250); }
+$("speak").onclick = async () => {
+  const btn = $("speak");
+  if (V.playing) { V.playing.forEach((s) => { try { s.stop(); } catch (e) {} }); V.playing = null; btn.textContent = "Écouter la voix off"; return; }
+  if (!ST.cur) return;
+  $("serr").textContent = "";
+  btn.textContent = "Chargement de la voix…";
+  try {
+    const bufs = await getAudio(ST.cur, (k, n, wait) => { btn.textContent = wait ? "Quota voix, patiente…" : "Voix " + k + " / " + n; });
+    const ac = getAC(); await ac.resume();
+    let t = ac.currentTime + 0.15; const list = [];
+    bufs.forEach((b) => { const s = ac.createBufferSource(); s.buffer = b; s.connect(ac.destination); s.start(t); t += b.duration + 0.35; list.push(s); });
+    V.playing = list; btn.textContent = "Arrêter la voix";
+    list[list.length - 1].onended = () => { V.playing = null; btn.textContent = "Écouter la voix off"; };
+  } catch (e) { btn.textContent = "Écouter la voix off"; $("serr").textContent = "Voix IA indisponible : " + (e.message || "erreur"); }
 };
-
+if ($("vlang")) {
+  $("vlang").value = S.lang;
+  $("vlang").onchange = () => { S.lang = $("vlang").value; $("lang").value = S.lang; store.set("settings", S); $("snote").textContent = "Langue changée : génère un nouveau script pour l’appliquer."; };
+}
 $("copy").onclick = async () => {
   try { await navigator.clipboard.writeText(fullText(ST.cur)); $("copy").textContent = "Copié ✓"; } catch {}
   setTimeout(() => ($("copy").textContent = "Copier tout"), 1800);
@@ -352,7 +359,7 @@ $("ago").onclick = async () => {
   const btn = $("ago"); btn.disabled = true; btn.textContent = "Adaptation en cours…";
   try {
     const r = await fetch("/api/adapt", {
-      method: "POST", headers: { "Content-Type": "application/json" },
+      method: "POST", headers: hdr(),
       body: JSON.stringify({ text: $("atext").value, link: $("alink").value, tone: S.tone, lang: S.lang }),
     });
     const d = await r.json().catch(() => null);
@@ -478,19 +485,95 @@ function wrapT(c, t, maxW) {
   t.split(" ").forEach((x) => { const n = l ? l + " " + x : x; if (c.measureText(n).width > maxW && l) { L.push(l); l = x; } else l = n; });
   if (l) L.push(l); return L;
 }
-function drawSlide(c, W, H, sc, i, p, n) {
-  const g = c.createLinearGradient(0, 0, 0, H), pal = PAL[i % PAL.length];
-  g.addColorStop(0, pal[0]); g.addColorStop(1, pal[1]); c.fillStyle = g; c.fillRect(0, 0, W, H);
-  const a = Math.min(1, p * 6), m = Math.min(W, H);
-  c.save(); c.globalAlpha = a; c.translate(W / 2, H * 0.4); c.scale(0.94 + 0.06 * a, 0.94 + 0.06 * a);
-  const fs = Math.round(m * 0.095);
-  c.font = "700 " + fs + "px system-ui,sans-serif"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillStyle = i === 0 ? "#B6F24A" : "#fff";
+const IMGS = new WeakMap(), AUD = new WeakMap(), TTSC = {};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+function getAC() { if (!V.sac) { const C = window.AudioContext || window.webkitAudioContext; V.sac = new C(); } return V.sac; }
+function loadImg(src) {
+  return new Promise((res) => {
+    if (!src) { res(null); return; }
+    const im = new Image(); im.crossOrigin = "anonymous";
+    const t = setTimeout(() => res(null), 9000);
+    im.onload = () => { clearTimeout(t); res(im); };
+    im.onerror = () => { clearTimeout(t); res(null); };
+    im.src = src;
+  });
+}
+async function loadImgs(r) {
+  let a = IMGS.get(r);
+  if (!a) { a = await Promise.all(r.scenes.map((s) => loadImg(s.img))); IMGS.set(r, a); }
+  return a;
+}
+function pcmToBuffer(b64, rate, ac) {
+  const bin = atob(b64), n = bin.length >> 1;
+  const buf = ac.createBuffer(1, n, rate), ch = buf.getChannelData(0);
+  for (let j = 0; j < n; j++) { let v = bin.charCodeAt(2 * j) | (bin.charCodeAt(2 * j + 1) << 8); if (v & 0x8000) v -= 0x10000; ch[j] = v / 32768; }
+  return buf;
+}
+async function ttsBuf(text, lang, ac, onWait) {
+  const ck = lang + "|" + text;
+  if (TTSC[ck]) return TTSC[ck];
+  let last = "erreur";
+  for (let k = 0; k < 4; k++) {
+    let resp, d = null;
+    try {
+      resp = await fetch("/api/tts", { method: "POST", headers: hdr(), body: JSON.stringify({ text, lang }) });
+      d = await resp.json().catch(() => null);
+    } catch (e) { last = "réseau"; await sleep(2000); continue; }
+    if (resp.ok && d && d.pcm) { const b = pcmToBuffer(d.pcm, d.rate || 24000, ac); TTSC[ck] = b; return b; }
+    last = (d && d.error) || "code " + resp.status;
+    if (resp.status === 429 && k < 3) { if (onWait) onWait(); await sleep(20000); continue; }
+    break;
+  }
+  throw new Error(last);
+}
+async function getAudio(r, onProg) {
+  let a = AUD.get(r);
+  if (a) return a;
+  const ac = getAC(), out = [], lang = r.lang || S.lang;
+  if (onProg) onProg(0, r.scenes.length, false);
+  for (let i = 0; i < r.scenes.length; i++) {
+    const t = r.scenes[i].voice || r.scenes[i].screen;
+    out.push(await ttsBuf(t, lang, ac, () => onProg && onProg(i, r.scenes.length, true)));
+    if (onProg) onProg(i + 1, r.scenes.length, false);
+  }
+  AUD.set(r, out);
+  return out;
+}
+function startMusic(ac, dst, start, total) {
+  const mg = ac.createGain(); mg.gain.setValueAtTime(0, start);
+  mg.gain.linearRampToValueAtTime(0.045, start + 2);
+  mg.gain.setValueAtTime(0.045, start + Math.max(2.1, total - 1.5));
+  mg.gain.linearRampToValueAtTime(0, start + total);
+  mg.connect(dst);
+  const lp = ac.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 900; lp.connect(mg);
+  [220, 261.63, 329.63, 392].forEach((f, k) => {
+    const o = ac.createOscillator(); o.type = k % 2 ? "triangle" : "sine"; o.frequency.value = f; o.detune.value = (k - 1.5) * 4;
+    const g = ac.createGain(); g.gain.value = 0.25; o.connect(g); g.connect(lp);
+    o.start(start); o.stop(start + total + 0.2);
+  });
+  const lfo = ac.createOscillator(); lfo.frequency.value = 0.15;
+  const lg = ac.createGain(); lg.gain.value = 250; lfo.connect(lg); lg.connect(lp.frequency);
+  lfo.start(start); lfo.stop(start + total + 0.2);
+}
+function drawSlide(c, W, H, sc, i, p, n, img) {
+  const m = Math.min(W, H);
+  if (img && img.naturalWidth) {
+    const s = Math.max(W / img.naturalWidth, H / img.naturalHeight) * (1 + 0.08 * p);
+    const w = img.naturalWidth * s, hh = img.naturalHeight * s;
+    c.drawImage(img, (W - w) / 2, (H - hh) / 2, w, hh);
+    c.fillStyle = "rgba(0,0,0,0.5)"; c.fillRect(0, 0, W, H);
+  } else {
+    const g = c.createLinearGradient(0, 0, 0, H), pal = PAL[i % PAL.length];
+    g.addColorStop(0, pal[0]); g.addColorStop(1, pal[1]); c.fillStyle = g; c.fillRect(0, 0, W, H);
+  }
+  const a = Math.min(1, p * 6);
+  c.save(); c.globalAlpha = a; c.translate(W / 2, H * 0.5); c.scale(0.94 + 0.06 * a, 0.94 + 0.06 * a);
+  const fs = Math.round(m * 0.1);
+  c.font = "700 " + fs + "px system-ui,sans-serif"; c.textAlign = "center"; c.textBaseline = "middle";
+  c.fillStyle = i === 0 ? "#B6F24A" : "#fff"; c.shadowColor = "rgba(0,0,0,0.6)"; c.shadowBlur = m * 0.02;
   const L = wrapT(c, sc.screen, W * 0.8);
   L.forEach((l, k) => c.fillText(l, 0, (k - (L.length - 1) / 2) * fs * 1.2));
   c.restore();
-  const f2 = Math.round(m * 0.04);
-  c.font = "500 " + f2 + "px system-ui,sans-serif"; c.textAlign = "center"; c.textBaseline = "top"; c.fillStyle = "rgba(255,255,255,.75)";
-  wrapT(c, sc.voice, W * 0.84).forEach((l, k) => c.fillText(l, W / 2, H * 0.68 + k * f2 * 1.3));
   c.fillStyle = "#B6F24A"; c.fillRect(0, H - 8, W * ((i + p) / n), 8);
 }
 async function makeVideo(r) {
@@ -503,36 +586,49 @@ async function makeVideo(r) {
   if (!window.MediaRecorder || !c.captureStream) { $("serr").textContent = "Ton navigateur ne sait pas exporter. Utilise Chrome."; return; }
   $("svid").disabled = true;
   try {
-    const mime = ["video/mp4;codecs=avc1.42E01E", "video/mp4", "video/webm;codecs=vp9", "video/webm"].find((t) => MediaRecorder.isTypeSupported(t)) || "";
-    const ext = mime.indexOf("mp4") > -1 ? "mp4" : "webm";
-    const durs = r.scenes.map((s) => Math.min(8, Math.max(2.8, s.voice.length / 13)));
+    $("sprog").textContent = "Préparation des images…";
+    const imgs = await loadImgs(r);
+    let bufs = null, vnote = "";
+    try {
+      bufs = await getAudio(r, (k, n, wait) => { $("sprog").textContent = wait ? "Voix off : quota atteint, nouvelle tentative…" : "Voix off : " + k + " / " + n; });
+    } catch (e1) { vnote = "Voix IA indisponible (" + (e1.message || "erreur") + "). Vidéo créée sans voix. "; }
+    const durs = r.scenes.map((s, i) => (bufs ? Math.max(2.5, bufs[i].duration + 0.5) : Math.min(8, Math.max(2.8, s.voice.length / 13))));
     const total = durs.reduce((a, b) => a + b, 0), n = durs.length;
-    const stream = c.captureStream(30); let rec;
-    try { rec = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 3000000 } : undefined); } catch (e1) { rec = new MediaRecorder(stream); }
+    const ac = getAC(); try { await ac.resume(); } catch (e2) {}
+    if (ac.state !== "running") vnote += "L’audio n’a pas démarré : touche l’écran puis recommence. ";
+    const dst = ac.createMediaStreamDestination();
+    const base = ac.currentTime + 0.35;
+    startMusic(ac, dst, base, total);
+    if (bufs) { let off = 0; bufs.forEach((b, i) => { const s = ac.createBufferSource(); s.buffer = b; s.connect(dst); s.start(base + off + 0.15); off += durs[i]; }); }
+    const mime = ["video/mp4;codecs=avc1.42E01E,mp4a.40.2", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"].find((t) => MediaRecorder.isTypeSupported(t)) || "";
+    const stream = new MediaStream(c.captureStream(30).getVideoTracks().concat(dst.stream.getAudioTracks()));
+    let rec;
+    try { rec = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 4000000 } : undefined); } catch (e3) { rec = new MediaRecorder(stream); }
+    const fmt = rec.mimeType || mime || "video/webm", ext = fmt.indexOf("mp4") > -1 ? "mp4" : "webm";
     const chunks = []; rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
     const done = new Promise((res) => (rec.onstop = res));
-    drawSlide(x, W, H, r.scenes[0], 0, 0, n); rec.start(500);
-    const t0 = performance.now();
+    drawSlide(x, W, H, r.scenes[0], 0, 0, n, imgs[0]); rec.start(500);
+    const t0 = performance.now() + 350;
     await new Promise((res) => {
       const tick = () => {
         const t = (performance.now() - t0) / 1000;
         if (t >= total) { res(); return; }
-        let acc = 0, i = 0;
-        while (i < n - 1 && t >= acc + durs[i]) { acc += durs[i]; i++; }
-        drawSlide(x, W, H, r.scenes[i], i, (t - acc) / durs[i], n);
-        $("sprog").textContent = "Création de la vidéo : " + Math.round(t) + " / " + Math.round(total) + " s. Ne quitte pas cet écran.";
+        const tt = Math.max(0, t); let acc = 0, i = 0;
+        while (i < n - 1 && tt >= acc + durs[i]) { acc += durs[i]; i++; }
+        drawSlide(x, W, H, r.scenes[i], i, Math.min(1, (tt - acc) / durs[i]), n, imgs[i]);
+        $("sprog").textContent = "Création de la vidéo : " + Math.round(tt) + " / " + Math.round(total) + " s. Ne quitte pas cet écran.";
         requestAnimationFrame(tick);
       };
       tick();
     });
-    drawSlide(x, W, H, r.scenes[n - 1], n - 1, 1, n);
-    await new Promise((res) => setTimeout(res, 300));
+    drawSlide(x, W, H, r.scenes[n - 1], n - 1, 1, n, imgs[n - 1]);
+    await sleep(400);
     rec.stop(); await done;
-    const url = URL.createObjectURL(new Blob(chunks, { type: (mime || "video/webm").split(";")[0] }));
+    const url = URL.createObjectURL(new Blob(chunks, { type: fmt.split(";")[0] }));
     $("sout").src = url; $("sout").style.display = "block"; c.style.display = "none";
     $("sdl").href = url; $("sdl").download = "clipscript-" + ST.sf + "." + ext; $("sdl").style.display = "block";
     $("sprog").textContent = "Vidéo prête."; spend(need);
-    $("snote").textContent = "Cette vidéo n’a pas encore de voix : utilise « Écouter la voix off » pour le rythme, puis ajoute ta voix ou une musique dans CapCut." + (ext === "webm" ? " Format WebM : certaines plateformes le refusent, convertis-le alors en MP4." : "");
+    $("snote").textContent = vnote + (bufs ? "Voix off et musique de fond incluses. " : "Musique de fond incluse. ") + (ext === "webm" ? "Format WebM : certaines plateformes le refusent, convertis-le alors en MP4." : "");
   } catch (e) { $("serr").textContent = "Création impossible : " + (e.message || "erreur"); }
   $("svid").disabled = false;
 }
@@ -553,7 +649,7 @@ function renderHist() {
 $("clear").onclick = () => { store.set("hist", []); $("help").textContent = "Historique effacé."; };
 
 function contact(msg) {
-  if (WHATSAPP) { window.open("https://wa.me/" + WHATSAPP + "?text=" + encodeURIComponent(msg), "_blank"); return; }
+  if (WHATSAPP) { window.open("https://wa." + "me/" + WHATSAPP + "?text=" + encodeURIComponent(msg), "_blank"); return; }
   if (CONTACT_EMAIL) { location.href = "mailto:" + CONTACT_EMAIL + "?subject=" + encodeURIComponent("ClipScript") + "&body=" + encodeURIComponent(msg); return; }
   $("cnote").textContent = "Les moyens de contact ne sont pas encore configurés.";
 }
@@ -576,7 +672,7 @@ $("redeem").onclick = async () => {
   if (code.length < 8) { $("rerr").textContent = "Colle ton code complet."; return; }
   const b = $("redeem"); b.disabled = true;
   try {
-    const r = await fetch("/api/redeem", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }) });
+    const r = await fetch("/api/redeem", { method: "POST", headers: hdr(), body: JSON.stringify({ code }) });
     const d = await r.json().catch(() => null);
     if (!d) throw new Error("Le serveur n’est pas branché : mets l’application en ligne sur Vercel.");
     if (!r.ok) throw new Error(d.error || "Code invalide.");
@@ -587,6 +683,11 @@ $("redeem").onclick = async () => {
 $("cwa").onclick = () => contact("Bonjour, j’ai une question sur ClipScript.");
 $("cmail").onclick = () => { if (CONTACT_EMAIL) location.href = "mailto:" + CONTACT_EMAIL + "?subject=" + encodeURIComponent("ClipScript"); else $("cnote").textContent = "E-mail non configuré."; };
 $("set-contact").onclick = () => go("cred");
+let ownTap = 0;
+$("help").onclick = () => { ownTap++; if (ownTap >= 5) $("own").style.display = "block"; };
+$("okey").value = store.get("okey", "");
+if (owner()) { $("own").style.display = "block"; $("ownnote").textContent = "Mode propriétaire actif : pas de limite, crédits illimités."; refresh(); }
+$("okey").oninput = () => { store.set("okey", $("okey").value.trim()); $("ownnote").textContent = owner() ? "Mode propriétaire actif : pas de limite, crédits illimités." : ""; refresh(); };
 
 let dp = null;
 addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); dp = e; $("inst").style.display = "block"; });
