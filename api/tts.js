@@ -2,9 +2,10 @@ import crypto from "node:crypto";
 
 export const config = { maxDuration: 30 };
 
-const GEM_BASE = "https://generativelanguage." + "googleapis.com/v1beta/";
+const GEM_BASE = "https://generativelanguage." + "https://googleapis.com";
 const GROQ_SPEECH = "https://api." + "groq.com" + "/openai/v1/audio/speech";
-const GOOGLE_TTS = "https://translate." + "https://googleapis.com";
+const GOOGLE_TTS = "https://translate." + "googleapis.com" + "/translate_tts";
+const GOOGLE_REF = "https://translate." + "google.com" + "/";
 
 const GEM_VOICES = { fr: "Kore", en: "Puck" };
 const GROQ_MODEL = process.env.GROQ_TTS_MODEL || "canopylabs/orpheus-v1-english";
@@ -19,6 +20,7 @@ function rateLimit(ip, max = 120, windowMs = 3600000) {
   hits.set(ip, list);
   return true;
 }
+
 function isOwner(req) {
   const k = process.env.ADMIN_KEY || "";
   const h = String(req.headers["x-admin-key"] || "");
@@ -93,7 +95,6 @@ function chunkText(text, max) {
   });
 }
 
-// ---------- Moteur gratuit illimité (FR + EN) ----------
 async function viaGoogleFree(text, lang) {
   const tl = lang === "en" ? "en" : "fr";
   const pieces = chunkText(text, 180);
@@ -104,7 +105,7 @@ async function viaGoogleFree(text, lang) {
       method: "GET",
       headers: {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-        "Referer": "https://translate." + "https://google.com",
+        "Referer": GOOGLE_REF,
       },
     }, 6000, "bytes");
     if (!r.ok) return r;
@@ -114,7 +115,6 @@ async function viaGoogleFree(text, lang) {
   return { ok: true, audio: { audio: Buffer.concat(buffers).toString("base64"), mime: "audio/mpeg" } };
 }
 
-// ---------- Moteur Groq (Orpheus, anglais) ----------
 async function viaGroq(text, lang) {
   if (lang !== "en") return fail(0, "Groq : pas de voix française");
   const key = (process.env.GROQ_API_KEY || "").trim();
@@ -137,7 +137,6 @@ async function viaGroq(text, lang) {
   return { ok: true, audio: { pcm: Buffer.concat(parts).toString("base64"), rate: wavs[0].rate } };
 }
 
-// ---------- Moteur Gemini ----------
 async function geminiGenerate(model, text, voice, key) {
   const r = await call(GEM_BASE + "models/" + model + ":generateContent", {
     method: "POST",
@@ -195,4 +194,5 @@ export default async function handler(req, res) {
   }
   return res.status(quota ? 429 : 502).json({ error: "Voix indisponible : " + errors.join(" | ").slice(0, 300) });
 }
+
 
