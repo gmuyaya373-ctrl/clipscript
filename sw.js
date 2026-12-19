@@ -1,5 +1,5 @@
-// sw.js — vide les anciens caches et prend le contrôle tout de suite (version clipscript-v4).
-const CACHE = "clipscript-v4";
+// sw.js — vide les anciens caches et prend le contrôle tout de suite (version clipscript-v5).
+const CACHE = "clipscript-v5";
 
 self.addEventListener("install", () => {
   self.skipWaiting();
