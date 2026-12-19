@@ -47,6 +47,7 @@ nav div{display:flex;width:100%;max-width:560px}
 nav button{flex:1;background:none;border:0;color:var(--mut);padding:10px 0 9px;font-size:.66rem;display:flex;flex-direction:column;align-items:center;gap:3px}
 nav button.on{color:var(--acc)}
 nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.scene{display:flow-root}.scene .th{float:right;width:64px;height:64px;object-fit:cover;border-radius:10px;margin-left:10px;background:var(--bg)}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 </style>
 </head>
@@ -56,7 +57,8 @@ nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;st
 <section class="screen on" id="s-create">
   <h1>Crée ta vidéo</h1>
   <p class="sub">Un titre ou un produit, et tu reçois le script, la vidéo et la légende.</p>
-  <div class="card">
+  <div class="chips" id="c-mode" style="margin-bottom:14px"></div>
+  <div class="card" id="f-ai">
     <label for="product" style="margin-top:0">Titre ou produit</label>
     <input id="product" maxlength="120" placeholder="Ex. : 3 astuces pour mieux dormir">
     <label for="notes">Points forts réels (facultatif)</label>
@@ -78,6 +80,18 @@ nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;st
     <div class="meta" style="margin-top:2px">Script : 1 crédit · Script + vidéo : 5 crédits</div>
     <div class="err" id="err" role="alert"></div>
   </div>
+  <div class="card" id="f-custom" style="display:none">
+    <label for="ctitle" style="margin-top:0">Titre / sujet principal (facultatif)</label>
+    <input id="ctitle" maxlength="120" placeholder="Ex. : Mon histoire de reconversion">
+    <label for="custom-script">Ton script complet</label>
+    <textarea id="custom-script" maxlength="1800" style="min-height:220px" placeholder="Colle ici ton texte. La voix off le lira mot pour mot. Le titre sert à choisir les images."></textarea>
+    <div class="meta" id="ccount" style="text-align:right;margin-top:4px">0 / 1800</div>
+    <button class="go" id="cgo">Préparer la vidéo avec mon script</button>
+    <button class="ghost" id="cgov" style="width:100%;margin-top:10px">Préparer et créer la vidéo (5 crédits)</button>
+    <div class="meta" id="cleft"></div>
+    <div class="meta" style="margin-top:2px">Préparer : 1 crédit · Créer la vidéo ensuite : 4 crédits</div>
+    <div class="err" id="cerr" role="alert"></div>
+  </div>
   <div class="card" id="res" style="display:none">
     <div class="hook" id="hook"></div>
     <div id="scenes"></div>
@@ -94,6 +108,19 @@ nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;st
     <div style="margin-top:18px;border-top:1px solid var(--line);padding-top:14px">
       <label style="margin-top:0">Format de la vidéo</label>
       <div class="chips" id="c-sf"></div>
+      <label for="smusic">Musique de fond</label>
+      <select id="smusic">
+        <option value="calm">Douce &amp; Calme (piano / nappe lente)</option>
+        <option value="upbeat">Énergique &amp; Rythmée (tempo rapide, accord majeur)</option>
+        <option value="suspense">Suspense &amp; Mystère (basse grave, tension)</option>
+        <option value="none">Sans musique</option>
+      </select>
+      <label for="cmusic">Ou importer une musique depuis mon téléphone</label>
+      <input id="cmusic" type="file" accept="audio/*">
+      <button class="ghost" id="cmclear" style="display:none;margin-top:8px">Retirer ma musique</button>
+      <label for="mvol">Volume de ma musique : <span id="mvolv">20</span> %</label>
+      <input id="mvol" type="range" min="0" max="100" value="20" style="padding:0">
+      <div class="meta" style="text-align:left;margin-top:4px">Choisis une musique dont tu as les droits : les plateformes peuvent couper le son ou retirer la vidéo.</div>
       <button class="go" id="svid" style="margin-top:14px">Créer la vidéo avec ce script (4 crédits)</button>
       <canvas id="sv" width="720" height="1280" style="display:none;margin:14px auto 0;max-width:100%;max-height:55vh;border-radius:12px;background:#000"></canvas>
       <div class="meta" id="sprog"></div>
@@ -194,7 +221,7 @@ nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;st
     <button class="ghost" id="inst" style="display:none;width:100%;margin-bottom:10px">Installer sur ce téléphone</button>
     <button class="ghost" id="clear" style="width:100%">Effacer l’historique</button>
     <button class="ghost" id="set-contact" style="width:100%;margin-top:10px">Nous contacter</button>
-    <div class="meta" id="help">Version 1.2</div>
+    <div class="meta" id="help">Version 1.3</div>
     <div id="own" style="display:none;margin-top:12px">
       <label for="okey" style="margin-top:0">Accès propriétaire</label>
       <input id="okey" type="password" autocomplete="off" placeholder="Clé propriétaire">
@@ -264,8 +291,15 @@ function chips(id, opts, key, num) {
 }
 chips("c-plat", [["tiktok", "TikTok"], ["reels", "Reels"], ["shorts", "Shorts"]], "plat");
 chips("c-dur", [[30, "30 s"], [45, "45 s"], [60, "60 s"]], "dur");
+ST.mode = "ai";
+chips("c-mode", [["ai", "Script par l’IA"], ["custom", "Mon propre script"]], "mode");
+$("c-mode").addEventListener("click", () => setTimeout(() => {
+  const c = ST.mode === "custom";
+  $("f-ai").style.display = c ? "none" : "block"; $("f-custom").style.display = c ? "block" : "none";
+}, 0));
+$("custom-script").oninput = () => { $("ccount").textContent = $("custom-script").value.length + " / 1800"; };
 
-const S = Object.assign({ tone: "direct", lang: "fr", ad: true }, store.get("settings", {}));
+const S = Object.assign({ tone: "direct", lang: "fr", ad: true, music: "calm" }, store.get("settings", {}));
 $("dtone").value = S.tone; $("tone").value = S.tone; $("lang").value = S.lang; $("ad").checked = S.ad;
 ["dtone", "lang"].forEach((id) => ($(id).onchange = () => { S.tone = $("dtone").value; S.lang = $("lang").value; $("tone").value = S.tone; store.set("settings", S); }));
 $("ad").onchange = () => { S.ad = $("ad").checked; store.set("settings", S); };
@@ -277,7 +311,7 @@ const addCr = (n) => { store.set("bal", bal() + n); refresh(); };
 const spend = (n) => { if (owner()) return; store.set("bal", Math.max(0, bal() - n)); refresh(); };
 function refresh() {
   const n = bal(), t = n + " crédit" + (n > 1 ? "s" : "");
-  $("bal").textContent = n; $("left").textContent = t; $("aleft").textContent = t;
+  $("bal").textContent = n; $("left").textContent = t; $("aleft").textContent = t; $("cleft").textContent = t;
 }
 refresh();
 
@@ -294,7 +328,9 @@ function show(r) {
     const b = document.createElement("b"); b.textContent = "Scène " + (i + 1);
     const a = document.createElement("div"); a.className = "sc"; a.textContent = s.screen;
     const v = document.createElement("div"); v.className = "vo"; v.textContent = s.voice;
-    d.append(b, a, v); box.appendChild(d);
+    d.append(b, a, v);
+    if (s.img) { const im = document.createElement("img"); im.className = "th"; im.alt = ""; im.loading = "lazy"; im.onerror = () => im.remove(); im.src = s.img; d.insertBefore(im, d.firstChild); }
+    box.appendChild(d);
   });
   $("caption").textContent = r.caption;
   $("tags").textContent = r.hashtags.map((h) => "#" + h).join(" ");
@@ -345,6 +381,11 @@ if ($("vlang")) {
   $("vlang").value = S.lang;
   $("vlang").onchange = () => { S.lang = $("vlang").value; $("lang").value = S.lang; store.set("settings", S); $("snote").textContent = "Langue changée : génère un nouveau script pour l’appliquer."; };
 }
+$("smusic").value = S.music || "calm";
+$("smusic").onchange = () => { S.music = $("smusic").value; store.set("settings", S); };
+$("mvol").oninput = () => { $("mvolv").textContent = $("mvol").value; };
+$("cmusic").onchange = () => { $("cmclear").style.display = $("cmusic").files && $("cmusic").files[0] ? "inline-block" : "none"; };
+$("cmclear").onclick = () => { $("cmusic").value = ""; $("cmclear").style.display = "none"; };
 $("copy").onclick = async () => {
   try { await navigator.clipboard.writeText(fullText(ST.cur)); $("copy").textContent = "Copié ✓"; } catch {}
   setTimeout(() => ($("copy").textContent = "Copier tout"), 1800);
@@ -492,16 +533,20 @@ function loadImg(src) {
   return new Promise((res) => {
     if (!src) { res(null); return; }
     const im = new Image(); im.crossOrigin = "anonymous";
-    const t = setTimeout(() => res(null), 9000);
-    im.onload = () => { clearTimeout(t); res(im); };
+    const t = setTimeout(() => { im.onload = null; im.onerror = null; res(null); }, 4000);
+    im.onload = () => { clearTimeout(t); res(im.complete && im.naturalWidth > 0 ? im : null); };
     im.onerror = () => { clearTimeout(t); res(null); };
     im.src = src;
   });
 }
 async function loadImgs(r) {
-  let a = IMGS.get(r);
-  if (!a) { a = await Promise.all(r.scenes.map((s) => loadImg(s.img))); IMGS.set(r, a); }
-  return a;
+  const old = IMGS.get(r) || [];
+  const out = await Promise.all(r.scenes.map(async (s, i) => {
+    if (old[i] && old[i].naturalWidth > 0) return old[i];
+    return (await loadImg(s.img)) || (s.img ? await loadImg(s.img) : null);
+  }));
+  IMGS.set(r, out);
+  return out;
 }
 function pcmToBuffer(b64, rate, ac) {
   const bin = atob(b64), n = bin.length >> 1;
@@ -539,29 +584,87 @@ async function getAudio(r, onProg) {
   AUD.set(r, out);
   return out;
 }
-function startMusic(ac, dst, start, total) {
-  const mg = ac.createGain(); mg.gain.setValueAtTime(0, start);
-  mg.gain.linearRampToValueAtTime(0.045, start + 2);
-  mg.gain.setValueAtTime(0.045, start + Math.max(2.1, total - 1.5));
-  mg.gain.linearRampToValueAtTime(0, start + total);
+function startMusic(ac, dst, start, total, style) {
+  if (!style || style === "none") return;
+  const end = start + total;
+  const mg = ac.createGain(), lvl = { calm: 0.9, upbeat: 0.6, suspense: 0.8 }[style] || 0.8;
+  mg.gain.setValueAtTime(0, start);
+  mg.gain.linearRampToValueAtTime(lvl, start + 2);
+  mg.gain.setValueAtTime(lvl, start + Math.max(2.1, total - 1.5));
+  mg.gain.linearRampToValueAtTime(0, end);
   mg.connect(dst);
-  const lp = ac.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 900; lp.connect(mg);
-  [220, 261.63, 329.63, 392].forEach((f, k) => {
-    const o = ac.createOscillator(); o.type = k % 2 ? "triangle" : "sine"; o.frequency.value = f; o.detune.value = (k - 1.5) * 4;
-    const g = ac.createGain(); g.gain.value = 0.25; o.connect(g); g.connect(lp);
-    o.start(start); o.stop(start + total + 0.2);
-  });
-  const lfo = ac.createOscillator(); lfo.frequency.value = 0.15;
-  const lg = ac.createGain(); lg.gain.value = 250; lfo.connect(lg); lg.connect(lp.frequency);
-  lfo.start(start); lfo.stop(start + total + 0.2);
+  const tone = (f, t, d, type, vol, att, out, f2) => {
+    if (t >= end) return;
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = type; o.frequency.setValueAtTime(f, t);
+    if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + d);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(vol, t + att);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    o.connect(g); g.connect(out || mg);
+    o.start(t); o.stop(t + d + 0.05);
+  };
+  const pad = (f, t, d, type, vol, out) => {
+    if (t >= end) return;
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = type; o.frequency.value = f;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(vol, t + 1);
+    g.gain.setValueAtTime(vol, t + d - 1);
+    g.gain.linearRampToValueAtTime(0.0001, t + d);
+    o.connect(g); g.connect(out || mg);
+    o.start(t); o.stop(t + d + 0.05);
+  };
+  const lowpass = (hz) => { const f = ac.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = hz; f.connect(mg); return f; };
+  if (style === "calm") {
+    const lp = lowpass(1400);
+    const ch = [[220, 261.63, 329.63], [174.61, 220, 261.63], [261.63, 329.63, 392], [196, 246.94, 293.66]];
+    for (let k = 0, t = start; t < end; k++, t += 4) {
+      const c = ch[k % 4];
+      c.forEach((f) => pad(f, t, 4.4, "sine", 0.025, lp));
+      for (let j = 0; j < 4; j++) tone(c[j % 3] * 2, t + j + 0.3, 1.6, "triangle", 0.03, 0.01, lp);
+    }
+  } else if (style === "upbeat") {
+    const lp = lowpass(3000);
+    const nb = ac.createBuffer(1, Math.floor(ac.sampleRate * 0.08), ac.sampleRate), nd = nb.getChannelData(0);
+    for (let j = 0; j < nd.length; j++) nd[j] = Math.random() * 2 - 1;
+    const hp = ac.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = 7000; hp.connect(mg);
+    const beat = 60 / 124, ch = [[261.63, 329.63, 392], [196, 246.94, 293.66], [220, 261.63, 329.63], [174.61, 220, 261.63]];
+    const hat = (t) => {
+      if (t >= end) return;
+      const s = ac.createBufferSource(), g = ac.createGain();
+      s.buffer = nb; g.gain.setValueAtTime(0.03, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.06);
+      s.connect(g); g.connect(hp); s.start(t);
+    };
+    const nbeats = Math.ceil(total / beat) + 1;
+    for (let i = 0; i < nbeats; i++) {
+      const t = start + i * beat, c = ch[Math.floor(i / 4) % 4];
+      tone(150, t, 0.16, "sine", 0.14, 0.005, mg, 45);
+      if (i % 4 === 0) tone(c[0] / 2, t, beat * 3.6, "triangle", 0.05, 0.02, lp);
+      tone(c[i % 3] * 2, t, beat * 0.5, "square", 0.018, 0.005, lp);
+      tone(c[(i + 1) % 3] * 2, t + beat / 2, beat * 0.5, "square", 0.018, 0.005, lp);
+      hat(t + beat / 2);
+    }
+  } else {
+    const lp = lowpass(220);
+    [55, 58.27, 82.41].forEach((f, k) => {
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.type = "sawtooth"; o.frequency.value = f; g.gain.value = k === 2 ? 0.02 : 0.045;
+      o.connect(g); g.connect(lp); o.start(start); o.stop(end + 0.1);
+    });
+    const lfo = ac.createOscillator(), lg = ac.createGain();
+    lfo.frequency.value = 0.12; lg.gain.value = 120; lfo.connect(lg); lg.connect(lp.frequency); lfo.start(start); lfo.stop(end + 0.1);
+    for (let t = start + 0.5; t < end; t += 1.2) { tone(65, t, 0.28, "sine", 0.2, 0.01, mg, 38); tone(65, t + 0.24, 0.24, "sine", 0.14, 0.01, mg, 38); }
+    for (let t = start + 4; t < end; t += 7) tone(880, t, 3.5, "sine", 0.012, 1.2, mg, 932);
+  }
 }
 function drawSlide(c, W, H, sc, i, p, n, img) {
   const m = Math.min(W, H);
-  if (img && img.naturalWidth) {
+  if (img && img.complete && img.naturalWidth > 0) {
     const s = Math.max(W / img.naturalWidth, H / img.naturalHeight) * (1 + 0.08 * p);
     const w = img.naturalWidth * s, hh = img.naturalHeight * s;
     c.drawImage(img, (W - w) / 2, (H - hh) / 2, w, hh);
-    c.fillStyle = "rgba(0,0,0,0.5)"; c.fillRect(0, 0, W, H);
+    c.fillStyle = "rgba(0,0,0,0.45)"; c.fillRect(0, 0, W, H);
   } else {
     const g = c.createLinearGradient(0, 0, 0, H), pal = PAL[i % PAL.length];
     g.addColorStop(0, pal[0]); g.addColorStop(1, pal[1]); c.fillStyle = g; c.fillRect(0, 0, W, H);
@@ -589,6 +692,10 @@ async function makeVideo(r) {
     $("sprog").textContent = "Préparation des images…";
     const imgs = await loadImgs(r);
     let bufs = null, vnote = "";
+    const nImg = imgs.filter(Boolean).length, wanted = r.scenes.filter((s) => s.img).length;
+    if (!wanted) vnote += "Aucune image reçue du serveur : fond en dégradé. ";
+    else if (!nImg) vnote += "Les images n’ont pas pu se charger (vérifie api/img.js et PIXABAY_API_KEY) : fond en dégradé. ";
+    else if (nImg < wanted) vnote += (wanted - nImg) + " image(s) n’ont pas chargé : dégradé à la place. ";
     try {
       bufs = await getAudio(r, (k, n, wait) => { $("sprog").textContent = wait ? "Voix off : quota atteint, nouvelle tentative…" : "Voix off : " + k + " / " + n; });
     } catch (e1) { vnote = "Voix IA indisponible (" + (e1.message || "erreur") + "). Vidéo créée sans voix. "; }
@@ -596,9 +703,27 @@ async function makeVideo(r) {
     const total = durs.reduce((a, b) => a + b, 0), n = durs.length;
     const ac = getAC(); try { await ac.resume(); } catch (e2) {}
     if (ac.state !== "running") vnote += "L’audio n’a pas démarré : touche l’écran puis recommence. ";
+    let mb = null;
+    const mf = $("cmusic").files && $("cmusic").files[0];
+    if (mf) {
+      $("sprog").textContent = "Lecture de ta musique…";
+      try {
+        const ab = await mf.arrayBuffer();
+        mb = await new Promise((res, rej) => { const pr = ac.decodeAudioData(ab, res, rej); if (pr && pr.then) pr.then(res, rej); });
+      } catch (e4) { vnote += "Ta musique n’a pas pu être lue (format non pris en charge) : musique intégrée utilisée. "; }
+    }
     const dst = ac.createMediaStreamDestination();
     const base = ac.currentTime + 0.35;
-    startMusic(ac, dst, base, total);
+    const style = $("smusic").value;
+    if (mb) {
+      const ms = ac.createBufferSource(), mg2 = ac.createGain(), vol = Math.min(1, Math.max(0, Number($("mvol").value) / 100));
+      ms.buffer = mb; ms.loop = true;
+      mg2.gain.setValueAtTime(0, base);
+      mg2.gain.linearRampToValueAtTime(vol, base + 1);
+      mg2.gain.setValueAtTime(vol, base + Math.max(1.1, total - 1.5));
+      mg2.gain.linearRampToValueAtTime(0, base + total);
+      ms.connect(mg2); mg2.connect(dst); ms.start(base); ms.stop(base + total + 0.1);
+    } else startMusic(ac, dst, base, total, style);
     if (bufs) { let off = 0; bufs.forEach((b, i) => { const s = ac.createBufferSource(); s.buffer = b; s.connect(dst); s.start(base + off + 0.15); off += durs[i]; }); }
     const mime = ["video/mp4;codecs=avc1.42E01E,mp4a.40.2", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"].find((t) => MediaRecorder.isTypeSupported(t)) || "";
     const stream = new MediaStream(c.captureStream(30).getVideoTracks().concat(dst.stream.getAudioTracks()));
@@ -628,12 +753,39 @@ async function makeVideo(r) {
     $("sout").src = url; $("sout").style.display = "block"; c.style.display = "none";
     $("sdl").href = url; $("sdl").download = "clipscript-" + ST.sf + "." + ext; $("sdl").style.display = "block";
     $("sprog").textContent = "Vidéo prête."; spend(need);
-    $("snote").textContent = vnote + (bufs ? "Voix off et musique de fond incluses. " : "Musique de fond incluse. ") + (ext === "webm" ? "Format WebM : certaines plateformes le refusent, convertis-le alors en MP4." : "");
+    $("snote").textContent = vnote + (bufs ? "Voix off incluse. " : "") + (mb ? "Ta musique est incluse. " : style !== "none" ? "Musique de fond incluse. " : "") + (ext === "webm" ? "Format WebM : certaines plateformes le refusent, convertis-le alors en MP4." : "");
   } catch (e) { $("serr").textContent = "Création impossible : " + (e.message || "erreur"); }
   $("svid").disabled = false;
 }
 $("svid").onclick = () => makeVideo(ST.cur);
 $("gov").onclick = () => { ST.autoVideo = true; $("go").click(); };
+$("cgo").onclick = async () => {
+  $("cerr").textContent = "";
+  const txt = $("custom-script").value.trim();
+  if (txt.length < 20) { ST.autoVideo = false; $("cerr").textContent = "Colle ton script (20 caractères minimum)."; return; }
+  const need = ST.autoVideo ? COST.vid : COST.script;
+  if (bal() < need) { ST.autoVideo = false; $("cerr").textContent = "Il te faut " + need + " crédits. Ouvre l’onglet Crédits."; return; }
+  const btn = $("cgo"); btn.disabled = true; btn.textContent = "Préparation en cours…";
+  try {
+    const r = await fetch("/api/generate", {
+      method: "POST", headers: hdr(),
+      body: JSON.stringify({ mode: "custom", script: txt, title: $("ctitle").value, lang: S.lang }),
+    });
+    const d = await r.json().catch(() => null);
+    if (!d) throw new Error("Le serveur n’est pas branché : mets l’application en ligne sur Vercel pour générer.");
+    if (!r.ok) throw new Error(d.error || "Erreur.");
+    if (S.ad && d.caption) d.caption = (d.caption + " #pub").trim();
+    d.product = $("ctitle").value.trim() || txt.slice(0, 40); d.date = new Date().toLocaleDateString("fr-FR"); d.lang = S.lang;
+    show(d);
+    loadImgs(d);
+    const hs = store.get("hist", []); hs.unshift(d); store.set("hist", hs.slice(0, 30));
+    spend(COST.script);
+    $("res").scrollIntoView({ behavior: "smooth", block: "start" });
+    if (ST.autoVideo) { ST.autoVideo = false; makeVideo(d); }
+  } catch (e) { ST.autoVideo = false; $("cerr").textContent = e.message || "Erreur. Réessaie."; }
+  btn.disabled = false; btn.textContent = "Préparer la vidéo avec mon script";
+};
+$("cgov").onclick = () => { ST.autoVideo = true; $("cgo").click(); };
 
 function renderHist() {
   const h = store.get("hist", []), box = $("hlist"); box.innerHTML = "";
@@ -692,7 +844,7 @@ $("okey").oninput = () => { store.set("okey", $("okey").value.trim()); $("ownnot
 let dp = null;
 addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); dp = e; $("inst").style.display = "block"; });
 $("inst").onclick = async () => { if (dp) { dp.prompt(); dp = null; $("inst").style.display = "none"; } };
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(() => {});
 go("create");
 </script>
 </body>
