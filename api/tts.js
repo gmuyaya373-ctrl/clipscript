@@ -1,19 +1,12 @@
-// api/tts.js — voix off IA. Plusieurs moteurs, essayés dans l'ordre, pour ne jamais rester bloqué par un quota.
-//   Anglais  : groq (Orpheus), streamelements, gemini
-//   Français : streamelements, gemini      (Groq n'a pas de voix française)
-// On peut changer l'ordre sans modifier le code, avec les variables Vercel :
-//   TTS_ORDER_FR (ex. "gemini,streamelements")   TTS_ORDER_EN (ex. "groq,gemini")
-// Réponse : { pcm, rate }  (audio brut 16 bits)  ou  { audio, mime }  (fichier MP3/WAV), plus "engine".
 import crypto from "node:crypto";
 
 export const config = { maxDuration: 30 };
 
 const GEM_BASE = "https://generativelanguage." + "googleapis.com/v1beta/";
 const GROQ_SPEECH = "https://api." + "groq.com" + "/openai/v1/audio/speech";
-const SE_URL = "https://api." + "streamelements.com" + "/kappa/v2/speech";
+const GOOGLE_TTS = "https://translate." + "https://googleapis.com";
 
 const GEM_VOICES = { fr: "Kore", en: "Puck" };
-const SE_VOICES = { fr: process.env.SE_VOICE_FR || "Celine", en: process.env.SE_VOICE_EN || "Brian" };
 const GROQ_MODEL = process.env.GROQ_TTS_MODEL || "canopylabs/orpheus-v1-english";
 const GROQ_VOICE = process.env.GROQ_TTS_VOICE || "hannah";
 
@@ -37,7 +30,6 @@ function isOwner(req) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const fail = (status, text) => ({ ok: false, status, text: String(text || "").slice(0, 160) });
 
-// Appel HTTP avec délai maximum. mode "json" ou "bytes".
 async function call(url, init, ms, mode) {
   const ctl = new AbortController();
   const t = setTimeout(() => ctl.abort(), ms);
@@ -59,7 +51,6 @@ function pcmFrom(b64, rate) {
   return { pcm: buf.toString("base64"), rate: rate || 24000 };
 }
 
-// ---------- Lecture d'un fichier WAV (16 bits) -> audio brut mono ----------
 function wavToPcm(buf) {
   if (buf.length < 44 || buf.toString("ascii", 0, 4) !== "RIFF") return null;
   let off = 12, fmt = null, start = -1, len = 0;
@@ -83,7 +74,6 @@ function wavToPcm(buf) {
   return { pcm: data, rate: fmt.rate };
 }
 
-// Coupe un texte en morceaux courts (Orpheus accepte peu de caractères par requête)
 function chunkText(text, max) {
   if (text.length <= max) return [text];
   const parts = text.split(/(?<=[.!?…,;:])\s+/);
@@ -103,7 +93,28 @@ function chunkText(text, max) {
   });
 }
 
-// ---------- Moteur 1 : Groq (Orpheus, anglais seulement) ----------
+// ---------- Moteur gratuit illimité (FR + EN) ----------
+async function viaGoogleFree(text, lang) {
+  const tl = lang === "en" ? "en" : "fr";
+  const pieces = chunkText(text, 180);
+  const buffers = [];
+  for (const p of pieces) {
+    const u = GOOGLE_TTS + "?ie=UTF-8&tl=" + tl + "&client=tw-ob&q=" + encodeURIComponent(p);
+    const r = await call(u, {
+      method: "GET",
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+        "Referer": "https://translate." + "https://google.com",
+      },
+    }, 6000, "bytes");
+    if (!r.ok) return r;
+    if (r.bytes.length < 400) return fail(502, "Google TTS : audio vide");
+    buffers.push(r.bytes);
+  }
+  return { ok: true, audio: { audio: Buffer.concat(buffers).toString("base64"), mime: "audio/mpeg" } };
+}
+
+// ---------- Moteur Groq (Orpheus, anglais) ----------
 async function viaGroq(text, lang) {
   if (lang !== "en") return fail(0, "Groq : pas de voix française");
   const key = (process.env.GROQ_API_KEY || "").trim();
@@ -120,22 +131,13 @@ async function viaGroq(text, lang) {
   if (bad) return bad;
   const wavs = results.map((r) => wavToPcm(r.bytes));
   if (wavs.some((w) => !w) || new Set(wavs.map((w) => w.rate)).size !== 1) return fail(502, "Groq : audio illisible");
-  const pause = Buffer.alloc(Math.round(wavs[0].rate * 0.18) * 2); // petit silence entre deux morceaux
+  const pause = Buffer.alloc(Math.round(wavs[0].rate * 0.18) * 2);
   const parts = [];
   wavs.forEach((w, i) => { if (i) parts.push(pause); parts.push(w.pcm); });
   return { ok: true, audio: { pcm: Buffer.concat(parts).toString("base64"), rate: wavs[0].rate } };
 }
 
-// ---------- Moteur 2 : StreamElements (voix Polly, non officiel) ----------
-async function viaStreamElements(text, lang) {
-  const url = SE_URL + "?voice=" + encodeURIComponent(SE_VOICES[lang]) + "&text=" + encodeURIComponent(text);
-  const r = await call(url, { method: "GET" }, 6000, "bytes");
-  if (!r.ok) return r;
-  if (!/audio/i.test(r.type) || r.bytes.length < 800) return fail(502, "StreamElements : réponse sans audio");
-  return { ok: true, audio: { audio: r.bytes.toString("base64"), mime: r.type.split(";")[0] || "audio/mpeg" } };
-}
-
-// ---------- Moteur 3 : Gemini (2.5 flash preview TTS, 2 tentatives, puis 3.8 flash lite TTS) ----------
+// ---------- Moteur Gemini ----------
 async function geminiGenerate(model, text, voice, key) {
   const r = await call(GEM_BASE + "models/" + model + ":generateContent", {
     method: "POST",
@@ -153,44 +155,21 @@ async function geminiGenerate(model, text, voice, key) {
   return { ok: true, audio: pcmFrom(inl.data, m ? parseInt(m[1], 10) : 24000) };
 }
 
-async function geminiInteractions(model, text, voice, key) {
-  const r = await call(GEM_BASE + "interactions", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-    body: JSON.stringify({
-      model,
-      input: [{ type: "user_input", content: [{ type: "text", text }] }],
-      response_format: { type: "audio", mime_type: "audio/l16", sample_rate: 24000 },
-      generation_config: { speech_config: [{ voice }] },
-    }),
-  }, 8000, "json");
-  if (!r.ok) return r;
-  let data = "";
-  (r.json.steps || []).forEach((s) => (s.content || []).forEach((c) => { if (c && c.type === "audio" && c.data) data = c.data; }));
-  if (!data) return fail(502, "réponse sans audio");
-  return { ok: true, audio: pcmFrom(data, 24000) };
-}
-
 async function viaGemini(text, lang) {
   const key = (process.env.GEMINI_API_KEY || "").trim();
   if (!key) return fail(0, "Gemini : clé manquante");
   const voice = GEM_VOICES[lang];
   const primary = process.env.GEMINI_TTS_MODEL || "gemini-2.5-flash-preview-tts";
-  const secours = process.env.GEMINI_TTS_FALLBACK || "gemini-3.8-flash-lite-tts";
-  let last = null;
   for (let k = 0; k < 2; k++) {
     const r = await geminiGenerate(primary, text, voice, key);
     if (r.ok) return r;
-    last = r;
-    if ([400, 401, 403, 429].includes(r.status)) break;
+    if ([400, 401, 403, 429].includes(r.status)) return r;
     if (k === 0) await sleep(700);
   }
-  const f = await geminiInteractions(secours, text, voice, key);
-  if (f.ok) return f;
-  return last && last.status === 429 ? last : f.status === 429 ? f : last || f;
+  return fail(502, "Gemini indisponible");
 }
 
-const ENGINES = { groq: viaGroq, streamelements: viaStreamElements, gemini: viaGemini };
+const ENGINES = { google: viaGoogleFree, groq: viaGroq, gemini: viaGemini };
 const orderOf = (env, def) => (env || def).split(",").map((s) => s.trim().toLowerCase()).filter((s) => ENGINES[s]);
 
 export default async function handler(req, res) {
@@ -203,8 +182,8 @@ export default async function handler(req, res) {
   if (text.length < 2) return res.status(400).json({ error: "Texte requis." });
   const lang = b.lang === "en" ? "en" : "fr";
   const order = lang === "en"
-    ? orderOf(process.env.TTS_ORDER_EN, "groq,streamelements,gemini")
-    : orderOf(process.env.TTS_ORDER_FR, "streamelements,gemini");
+    ? orderOf(process.env.TTS_ORDER_EN, "groq,google,gemini")
+    : orderOf(process.env.TTS_ORDER_FR, "google,gemini");
 
   const errors = [];
   let quota = false;
@@ -216,3 +195,4 @@ export default async function handler(req, res) {
   }
   return res.status(quota ? 429 : 502).json({ error: "Voix indisponible : " + errors.join(" | ").slice(0, 300) });
 }
+
