@@ -47,7 +47,7 @@ nav div{display:flex;width:100%;max-width:560px}
 nav button{flex:1;background:none;border:0;color:var(--mut);padding:10px 0 9px;font-size:.66rem;display:flex;flex-direction:column;align-items:center;gap:3px}
 nav button.on{color:var(--acc)}
 nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.scene{display:flow-root}.scene .th{float:right;width:64px;height:64px;object-fit:cover;border-radius:10px;margin-left:10px;background:var(--bg)}
+.scene{display:flow-root}.scene div.th{display:flex;align-items:center;justify-content:center;color:var(--acc);font-size:1.4rem}.scene .th{float:right;width:64px;height:64px;object-fit:cover;border-radius:10px;margin-left:10px;background:var(--bg)}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 </style>
 </head>
@@ -58,6 +58,15 @@ nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;st
   <h1>Crée ta vidéo</h1>
   <p class="sub">Un titre ou un produit, et tu reçois le script, la vidéo et la légende.</p>
   <div class="chips" id="c-mode" style="margin-bottom:14px"></div>
+  <div style="margin-bottom:14px">
+    <label for="vstyle" style="margin-top:0">Style visuel</label>
+    <select id="vstyle">
+      <option value="photo">Photos réelles</option>
+      <option value="anime">Style Anime &amp; Illustration</option>
+      <option value="video">Petites vidéos animées (MP4)</option>
+    </select>
+    <div class="meta" style="text-align:left;margin-top:4px">Les vidéos animées utilisent plus de données mobiles.</div>
+  </div>
   <div class="card" id="f-ai">
     <label for="product" style="margin-top:0">Titre ou produit</label>
     <input id="product" maxlength="120" placeholder="Ex. : 3 astuces pour mieux dormir">
@@ -221,7 +230,7 @@ nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;st
     <button class="ghost" id="inst" style="display:none;width:100%;margin-bottom:10px">Installer sur ce téléphone</button>
     <button class="ghost" id="clear" style="width:100%">Effacer l’historique</button>
     <button class="ghost" id="set-contact" style="width:100%;margin-top:10px">Nous contacter</button>
-    <div class="meta" id="help">Version 1.3</div>
+    <div class="meta" id="help">Version 1.4</div>
     <div id="own" style="display:none;margin-top:12px">
       <label for="okey" style="margin-top:0">Accès propriétaire</label>
       <input id="okey" type="password" autocomplete="off" placeholder="Clé propriétaire">
@@ -299,7 +308,7 @@ $("c-mode").addEventListener("click", () => setTimeout(() => {
 }, 0));
 $("custom-script").oninput = () => { $("ccount").textContent = $("custom-script").value.length + " / 1800"; };
 
-const S = Object.assign({ tone: "direct", lang: "fr", ad: true, music: "calm" }, store.get("settings", {}));
+const S = Object.assign({ tone: "direct", lang: "fr", ad: true, music: "calm", vstyle: "photo" }, store.get("settings", {}));
 $("dtone").value = S.tone; $("tone").value = S.tone; $("lang").value = S.lang; $("ad").checked = S.ad;
 ["dtone", "lang"].forEach((id) => ($(id).onchange = () => { S.tone = $("dtone").value; S.lang = $("lang").value; $("tone").value = S.tone; store.set("settings", S); }));
 $("ad").onchange = () => { S.ad = $("ad").checked; store.set("settings", S); };
@@ -319,6 +328,18 @@ function fullText(r) {
   const tags = r.hashtags.map((h) => "#" + h).join(" ");
   return r.hook + "\n\n" + r.scenes.map((s, i) => (i + 1) + ". " + s.screen + "\n   " + s.voice).join("\n") + "\n\n" + r.caption + "\n" + tags;
 }
+function saveHist(r) {
+  const hs = store.get("hist", []);
+  const k = hs.findIndex((x) => x.date === r.date && x.product === r.product && x.hook === r.hook);
+  if (k >= 0) { hs[k] = r; store.set("hist", hs); }
+}
+function setThumb(d, s) {
+  const old = d.querySelector(".th"); if (old) old.remove();
+  let el = null;
+  if (s.img) { el = document.createElement("img"); el.alt = ""; el.loading = "lazy"; el.onerror = () => el.remove(); el.src = s.img; }
+  else if (s.video) { el = document.createElement("div"); el.textContent = "▶"; }
+  if (el) { el.classList.add("th"); d.insertBefore(el, d.firstChild); }
+}
 function show(r) {
   ST.cur = r;
   $("hook").textContent = r.hook;
@@ -329,7 +350,35 @@ function show(r) {
     const a = document.createElement("div"); a.className = "sc"; a.textContent = s.screen;
     const v = document.createElement("div"); v.className = "vo"; v.textContent = s.voice;
     d.append(b, a, v);
-    if (s.img) { const im = document.createElement("img"); im.className = "th"; im.alt = ""; im.loading = "lazy"; im.onerror = () => im.remove(); im.src = s.img; d.insertBefore(im, d.firstChild); }
+    setThumb(d, s);
+    const vb = document.createElement("button"); vb.type = "button"; vb.className = "ghost"; vb.textContent = "Changer le visuel";
+    vb.style.cssText = "padding:6px 10px;font-size:.8rem;margin-top:8px";
+    const vp = document.createElement("div"); vp.style.cssText = "display:none;margin-top:8px";
+    const vi = document.createElement("input"); vi.maxLength = 60; vi.value = s.keyword || ""; vi.placeholder = "Mot-clé (ex. city night)";
+    const row = document.createElement("div"); row.className = "row"; row.style.marginTop = "6px";
+    const b1 = document.createElement("button"); b1.type = "button"; b1.className = "ghost"; b1.textContent = "Chercher";
+    const b2 = document.createElement("button"); b2.type = "button"; b2.className = "ghost"; b2.textContent = "Autre proposition";
+    const msg = document.createElement("div"); msg.className = "meta"; msg.style.textAlign = "left";
+    row.append(b1, b2); vp.append(vi, row, msg); d.append(vb, vp);
+    let pick = 0;
+    const run = async (fresh) => {
+      const kw = vi.value.trim();
+      if (kw.length < 2) { msg.textContent = "Écris un mot-clé."; return; }
+      pick = fresh ? 0 : pick + 1;
+      msg.textContent = "Recherche…"; b1.disabled = true; b2.disabled = true;
+      try {
+        const rr = await fetch("/api/generate", { method: "POST", headers: hdr(), body: JSON.stringify({ mode: "visual", keyword: kw, visualStyle: r.vstyle || $("vstyle").value, pick, lang: S.lang }) });
+        const dd = await rr.json().catch(() => null);
+        if (!dd) throw new Error("Le serveur n’est pas branché.");
+        if (!rr.ok) throw new Error(dd.error || "Erreur.");
+        if (!dd.img && !dd.video) msg.textContent = "Rien trouvé pour « " + kw + " ». Essaie un autre mot en anglais.";
+        else { s.keyword = kw; s.img = dd.img || ""; s.video = dd.video || ""; setThumb(d, s); saveHist(r); msg.textContent = "Visuel remplacé."; }
+      } catch (e) { msg.textContent = e.message || "Erreur."; }
+      b1.disabled = false; b2.disabled = false;
+    };
+    vb.onclick = () => { vp.style.display = vp.style.display === "none" ? "block" : "none"; };
+    b1.onclick = () => run(true);
+    b2.onclick = () => run(false);
     box.appendChild(d);
   });
   $("caption").textContent = r.caption;
@@ -345,15 +394,15 @@ $("go").onclick = async () => {
   try {
     const r = await fetch("/api/generate", {
       method: "POST", headers: hdr(),
-      body: JSON.stringify({ product: $("product").value, notes: $("notes").value, platform: ST.plat, duration: ST.dur, tone: $("tone").value, lang: S.lang }),
+      body: JSON.stringify({ product: $("product").value, notes: $("notes").value, platform: ST.plat, duration: ST.dur, tone: $("tone").value, lang: S.lang, visualStyle: $("vstyle").value }),
     });
     const d = await r.json().catch(() => null);
     if (!d) throw new Error("Le serveur n’est pas branché : mets l’application en ligne sur Vercel pour générer.");
     if (!r.ok) throw new Error(d.error || "Erreur.");
     if (S.ad) d.caption = (d.caption + " #pub").trim();
-    d.product = $("product").value.trim(); d.date = new Date().toLocaleDateString("fr-FR"); d.lang = S.lang;
+    d.product = $("product").value.trim(); d.date = new Date().toLocaleDateString("fr-FR"); d.lang = S.lang; d.vstyle = $("vstyle").value;
     show(d);
-    loadImgs(d);
+    if (d.vstyle !== "video") loadImgs(d);
     const h = store.get("hist", []); h.unshift(d); store.set("hist", h.slice(0, 30));
     spend(COST.script);
     $("res").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -381,6 +430,8 @@ if ($("vlang")) {
   $("vlang").value = S.lang;
   $("vlang").onchange = () => { S.lang = $("vlang").value; $("lang").value = S.lang; store.set("settings", S); $("snote").textContent = "Langue changée : génère un nouveau script pour l’appliquer."; };
 }
+$("vstyle").value = S.vstyle || "photo";
+$("vstyle").onchange = () => { S.vstyle = $("vstyle").value; store.set("settings", S); };
 $("smusic").value = S.music || "calm";
 $("smusic").onchange = () => { S.music = $("smusic").value; store.set("settings", S); };
 $("mvol").oninput = () => { $("mvolv").textContent = $("mvol").value; };
@@ -526,26 +577,51 @@ function wrapT(c, t, maxW) {
   t.split(" ").forEach((x) => { const n = l ? l + " " + x : x; if (c.measureText(n).width > maxW && l) { L.push(l); l = x; } else l = n; });
   if (l) L.push(l); return L;
 }
-const IMGS = new WeakMap(), AUD = new WeakMap(), TTSC = {};
+const AUD = new WeakMap(), TTSC = {}, IMGC = new Map(), VIDC = new Map();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function getAC() { if (!V.sac) { const C = window.AudioContext || window.webkitAudioContext; V.sac = new C(); } return V.sac; }
 function loadImg(src) {
+  if (IMGC.has(src)) return Promise.resolve(IMGC.get(src));
   return new Promise((res) => {
     if (!src) { res(null); return; }
     const im = new Image(); im.crossOrigin = "anonymous";
     const t = setTimeout(() => { im.onload = null; im.onerror = null; res(null); }, 4000);
-    im.onload = () => { clearTimeout(t); res(im.complete && im.naturalWidth > 0 ? im : null); };
+    im.onload = () => { clearTimeout(t); if (im.complete && im.naturalWidth > 0) { IMGC.set(src, im); res(im); } else res(null); };
     im.onerror = () => { clearTimeout(t); res(null); };
     im.src = src;
   });
 }
+async function fetchBlob(src, ms) {
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), ms);
+  try { const r = await fetch(src, { signal: ctl.signal }); return r.ok ? await r.blob() : null; } catch (e) { return null; } finally { clearTimeout(t); }
+}
+async function loadVid(src) {
+  if (VIDC.has(src)) return VIDC.get(src);
+  const blob = await fetchBlob(src, 15000);
+  if (!blob || !blob.size) return null;
+  return await new Promise((res) => {
+    const v = document.createElement("video");
+    v.muted = true; v.setAttribute("muted", ""); v.loop = true; v.playsInline = true; v.crossOrigin = "anonymous"; v.preload = "auto";
+    const t = setTimeout(() => { v.onloadeddata = null; v.onerror = null; res(null); }, 8000);
+    v.onloadeddata = () => { clearTimeout(t); VIDC.set(src, v); res(v); };
+    v.onerror = () => { clearTimeout(t); res(null); };
+    v.src = URL.createObjectURL(blob);
+  });
+}
+// Renvoie, pour chaque scène, { kind: "vid" | "img", el } ou null
 async function loadImgs(r) {
-  const old = IMGS.get(r) || [];
-  const out = await Promise.all(r.scenes.map(async (s, i) => {
-    if (old[i] && old[i].naturalWidth > 0) return old[i];
-    return (await loadImg(s.img)) || (s.img ? await loadImg(s.img) : null);
-  }));
-  IMGS.set(r, out);
+  const out = new Array(r.scenes.length).fill(null);
+  let next = 0;
+  const worker = async () => {
+    while (next < r.scenes.length) {
+      const i = next++, s = r.scenes[i];
+      let m = null;
+      if (s.video) { const v = (await loadVid(s.video)) || (await loadVid(s.video)); if (v) m = { kind: "vid", el: v }; }
+      if (!m && s.img) { const im = (await loadImg(s.img)) || (await loadImg(s.img)); if (im) m = { kind: "img", el: im }; }
+      out[i] = m;
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
   return out;
 }
 function pcmToBuffer(b64, rate, ac) {
@@ -553,6 +629,11 @@ function pcmToBuffer(b64, rate, ac) {
   const buf = ac.createBuffer(1, n, rate), ch = buf.getChannelData(0);
   for (let j = 0; j < n; j++) { let v = bin.charCodeAt(2 * j) | (bin.charCodeAt(2 * j + 1) << 8); if (v & 0x8000) v -= 0x10000; ch[j] = v / 32768; }
   return buf;
+}
+async function decodeFileAudio(b64, ac) {
+  const bin = atob(b64), ab = new ArrayBuffer(bin.length), u8 = new Uint8Array(ab);
+  for (let j = 0; j < bin.length; j++) u8[j] = bin.charCodeAt(j);
+  return await new Promise((res, rej) => { const pr = ac.decodeAudioData(ab, res, rej); if (pr && pr.then) pr.then(res, rej); });
 }
 async function ttsBuf(text, lang, ac, onWait) {
   const ck = lang + "|" + text;
@@ -564,7 +645,12 @@ async function ttsBuf(text, lang, ac, onWait) {
       resp = await fetch("/api/tts", { method: "POST", headers: hdr(), body: JSON.stringify({ text, lang }) });
       d = await resp.json().catch(() => null);
     } catch (e) { last = "réseau"; await sleep(2000); continue; }
-    if (resp.ok && d && d.pcm) { const b = pcmToBuffer(d.pcm, d.rate || 24000, ac); TTSC[ck] = b; return b; }
+    if (resp.ok && d && (d.pcm || d.audio)) {
+      let b;
+      try { b = d.pcm ? pcmToBuffer(d.pcm, d.rate || 24000, ac) : await decodeFileAudio(d.audio, ac); } catch (e6) { last = "audio illisible"; break; }
+      TTSC[ck] = b; if (d.engine) V.eng = d.engine;
+      return b;
+    }
     last = (d && d.error) || "code " + resp.status;
     if (resp.status === 429 && k < 3) { if (onWait) onWait(); await sleep(20000); continue; }
     break;
@@ -658,13 +744,18 @@ function startMusic(ac, dst, start, total, style) {
     for (let t = start + 4; t < end; t += 7) tone(880, t, 3.5, "sine", 0.012, 1.2, mg, 932);
   }
 }
-function drawSlide(c, W, H, sc, i, p, n, img) {
+function drawSlide(c, W, H, sc, i, p, n, md) {
   const m = Math.min(W, H);
-  if (img && img.complete && img.naturalWidth > 0) {
-    const s = Math.max(W / img.naturalWidth, H / img.naturalHeight) * (1 + 0.08 * p);
-    const w = img.naturalWidth * s, hh = img.naturalHeight * s;
-    c.drawImage(img, (W - w) / 2, (H - hh) / 2, w, hh);
-    c.fillStyle = "rgba(0,0,0,0.45)"; c.fillRect(0, 0, W, H);
+  let el = null, ew = 0, eh = 0, isVid = false;
+  if (md && md.el) {
+    if (md.kind === "vid") { if (md.el.readyState >= 2 && md.el.videoWidth > 0) { el = md.el; ew = el.videoWidth; eh = el.videoHeight; isVid = true; } }
+    else if (md.el.complete && md.el.naturalWidth > 0) { el = md.el; ew = el.naturalWidth; eh = el.naturalHeight; }
+  }
+  if (el) {
+    const s = Math.max(W / ew, H / eh) * (isVid ? 1 : 1 + 0.08 * p);
+    const w = ew * s, hh = eh * s;
+    c.drawImage(el, (W - w) / 2, (H - hh) / 2, w, hh);
+    c.fillStyle = isVid ? "rgba(0,0,0,0.42)" : "rgba(0,0,0,0.45)"; c.fillRect(0, 0, W, H);
   } else {
     const g = c.createLinearGradient(0, 0, 0, H), pal = PAL[i % PAL.length];
     g.addColorStop(0, pal[0]); g.addColorStop(1, pal[1]); c.fillStyle = g; c.fillRect(0, 0, W, H);
@@ -688,17 +779,19 @@ async function makeVideo(r) {
   $("serr").textContent = ""; $("sout").style.display = "none"; $("sdl").style.display = "none"; $("snote").textContent = "";
   if (!window.MediaRecorder || !c.captureStream) { $("serr").textContent = "Ton navigateur ne sait pas exporter. Utilise Chrome."; return; }
   $("svid").disabled = true;
+  let mediaList = [];
   try {
-    $("sprog").textContent = "Préparation des images…";
+    $("sprog").textContent = "Préparation des visuels…";
     const imgs = await loadImgs(r);
+    mediaList = imgs;
     let bufs = null, vnote = "";
-    const nImg = imgs.filter(Boolean).length, wanted = r.scenes.filter((s) => s.img).length;
-    if (!wanted) vnote += "Aucune image reçue du serveur : fond en dégradé. ";
-    else if (!nImg) vnote += "Les images n’ont pas pu se charger (vérifie api/img.js et PIXABAY_API_KEY) : fond en dégradé. ";
-    else if (nImg < wanted) vnote += (wanted - nImg) + " image(s) n’ont pas chargé : dégradé à la place. ";
+    const nImg = imgs.filter(Boolean).length, wanted = r.scenes.filter((s) => s.img || s.video).length;
+    if (!wanted) vnote += "Aucun visuel reçu du serveur : fond en dégradé. ";
+    else if (!nImg) vnote += "Les visuels n’ont pas pu se charger (vérifie api/img.js et PIXABAY_API_KEY) : fond en dégradé. ";
+    else if (nImg < wanted) vnote += (wanted - nImg) + " visuel(s) n’ont pas chargé : dégradé à la place. ";
     try {
       bufs = await getAudio(r, (k, n, wait) => { $("sprog").textContent = wait ? "Voix off : quota atteint, nouvelle tentative…" : "Voix off : " + k + " / " + n; });
-    } catch (e1) { vnote = "Voix IA indisponible (" + (e1.message || "erreur") + "). Vidéo créée sans voix. "; }
+    } catch (e1) { vnote += "Voix IA indisponible (" + (e1.message || "erreur") + "). Vidéo créée sans voix. "; }
     const durs = r.scenes.map((s, i) => (bufs ? Math.max(2.5, bufs[i].duration + 0.5) : Math.min(8, Math.max(2.8, s.voice.length / 13))));
     const total = durs.reduce((a, b) => a + b, 0), n = durs.length;
     const ac = getAC(); try { await ac.resume(); } catch (e2) {}
@@ -732,6 +825,14 @@ async function makeVideo(r) {
     const fmt = rec.mimeType || mime || "video/webm", ext = fmt.indexOf("mp4") > -1 ? "mp4" : "webm";
     const chunks = []; rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
     const done = new Promise((res) => (rec.onstop = res));
+    let curI = -1;
+    const setScene = (k) => {
+      if (k === curI) return;
+      const pm = imgs[curI]; if (pm && pm.kind === "vid") pm.el.pause();
+      curI = k;
+      const m2 = imgs[k]; if (m2 && m2.kind === "vid") { try { m2.el.currentTime = 0; } catch (e5) {} m2.el.play().catch(() => {}); }
+    };
+    setScene(0);
     drawSlide(x, W, H, r.scenes[0], 0, 0, n, imgs[0]); rec.start(500);
     const t0 = performance.now() + 350;
     await new Promise((res) => {
@@ -740,6 +841,7 @@ async function makeVideo(r) {
         if (t >= total) { res(); return; }
         const tt = Math.max(0, t); let acc = 0, i = 0;
         while (i < n - 1 && tt >= acc + durs[i]) { acc += durs[i]; i++; }
+        setScene(i);
         drawSlide(x, W, H, r.scenes[i], i, Math.min(1, (tt - acc) / durs[i]), n, imgs[i]);
         $("sprog").textContent = "Création de la vidéo : " + Math.round(tt) + " / " + Math.round(total) + " s. Ne quitte pas cet écran.";
         requestAnimationFrame(tick);
@@ -748,13 +850,14 @@ async function makeVideo(r) {
     });
     drawSlide(x, W, H, r.scenes[n - 1], n - 1, 1, n, imgs[n - 1]);
     await sleep(400);
+    imgs.forEach((m3) => { if (m3 && m3.kind === "vid") m3.el.pause(); });
     rec.stop(); await done;
     const url = URL.createObjectURL(new Blob(chunks, { type: fmt.split(";")[0] }));
     $("sout").src = url; $("sout").style.display = "block"; c.style.display = "none";
     $("sdl").href = url; $("sdl").download = "clipscript-" + ST.sf + "." + ext; $("sdl").style.display = "block";
     $("sprog").textContent = "Vidéo prête."; spend(need);
-    $("snote").textContent = vnote + (bufs ? "Voix off incluse. " : "") + (mb ? "Ta musique est incluse. " : style !== "none" ? "Musique de fond incluse. " : "") + (ext === "webm" ? "Format WebM : certaines plateformes le refusent, convertis-le alors en MP4." : "");
-  } catch (e) { $("serr").textContent = "Création impossible : " + (e.message || "erreur"); }
+    $("snote").textContent = vnote + (bufs ? "Voix off incluse" + (V.eng ? " (" + V.eng + ")" : "") + ". " : "") + (mb ? "Ta musique est incluse. " : style !== "none" ? "Musique de fond incluse. " : "") + (ext === "webm" ? "Format WebM : certaines plateformes le refusent, convertis-le alors en MP4." : "");
+  } catch (e) { mediaList.forEach((m3) => { if (m3 && m3.kind === "vid") m3.el.pause(); }); $("serr").textContent = "Création impossible : " + (e.message || "erreur"); }
   $("svid").disabled = false;
 }
 $("svid").onclick = () => makeVideo(ST.cur);
@@ -769,15 +872,15 @@ $("cgo").onclick = async () => {
   try {
     const r = await fetch("/api/generate", {
       method: "POST", headers: hdr(),
-      body: JSON.stringify({ mode: "custom", script: txt, title: $("ctitle").value, lang: S.lang }),
+      body: JSON.stringify({ mode: "custom", script: txt, title: $("ctitle").value, topic: $("ctitle").value, lang: S.lang, visualStyle: $("vstyle").value }),
     });
     const d = await r.json().catch(() => null);
     if (!d) throw new Error("Le serveur n’est pas branché : mets l’application en ligne sur Vercel pour générer.");
     if (!r.ok) throw new Error(d.error || "Erreur.");
     if (S.ad && d.caption) d.caption = (d.caption + " #pub").trim();
-    d.product = $("ctitle").value.trim() || txt.slice(0, 40); d.date = new Date().toLocaleDateString("fr-FR"); d.lang = S.lang;
+    d.product = $("ctitle").value.trim() || txt.slice(0, 40); d.date = new Date().toLocaleDateString("fr-FR"); d.lang = S.lang; d.vstyle = $("vstyle").value;
     show(d);
-    loadImgs(d);
+    if (d.vstyle !== "video") loadImgs(d);
     const hs = store.get("hist", []); hs.unshift(d); store.set("hist", hs.slice(0, 30));
     spend(COST.script);
     $("res").scrollIntoView({ behavior: "smooth", block: "start" });
