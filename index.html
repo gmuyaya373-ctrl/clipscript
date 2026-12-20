@@ -47,6 +47,7 @@ nav div{display:flex;width:100%;max-width:560px}
 nav button{flex:1;background:none;border:0;color:var(--mut);padding:10px 0 9px;font-size:.66rem;display:flex;flex-direction:column;align-items:center;gap:3px}
 nav button.on{color:var(--acc)}
 nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.pick{width:100%;background:var(--card);color:var(--ink);border:1px dashed var(--acc);border-radius:12px;padding:12px 14px;text-align:center}.pick:hover{background:#1d2030}
 .scene{display:flow-root}.scene div.th{display:flex;align-items:center;justify-content:center;color:var(--acc);font-size:1.4rem}.scene .th{float:right;width:64px;height:64px;object-fit:cover;border-radius:10px;margin-left:10px;background:var(--bg)}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 </style>
@@ -66,6 +67,14 @@ nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;st
       <option value="video">Petites vidéos animées (MP4)</option>
     </select>
     <div class="meta" style="text-align:left;margin-top:4px">Les vidéos animées utilisent plus de données mobiles.</div>
+  </div>
+  <div style="margin-bottom:14px">
+    <input type="file" id="cmedia" accept="image/*,video/*" multiple style="display:none">
+    <button type="button" class="pick" id="cmbtn">Importer mes propres images / vidéos (galerie)</button>
+    <div class="row" style="align-items:center;margin-top:8px">
+      <div class="meta" id="cmcount" style="text-align:left;margin:0">Aucun visuel sélectionné</div>
+      <button type="button" class="ghost" id="cmclr" style="display:none;flex:0 0 auto;padding:6px 12px">Effacer</button>
+    </div>
   </div>
   <div class="card" id="f-ai">
     <label for="product" style="margin-top:0">Titre ou produit</label>
@@ -230,7 +239,7 @@ nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;st
     <button class="ghost" id="inst" style="display:none;width:100%;margin-bottom:10px">Installer sur ce téléphone</button>
     <button class="ghost" id="clear" style="width:100%">Effacer l’historique</button>
     <button class="ghost" id="set-contact" style="width:100%;margin-top:10px">Nous contacter</button>
-    <div class="meta" id="help">Version 1.4</div>
+    <div class="meta" id="help">Version 1.5</div>
     <div id="own" style="display:none;margin-top:12px">
       <label for="okey" style="margin-top:0">Accès propriétaire</label>
       <input id="okey" type="password" autocomplete="off" placeholder="Clé propriétaire">
@@ -342,6 +351,8 @@ function setThumb(d, s) {
 }
 function show(r) {
   ST.cur = r;
+  const dead = dropDeadLocal(r);
+  if (dead) { saveHist(r); $("snote").textContent = "Des visuels importés d’une session précédente ne sont plus disponibles : réimporte-les avec « Depuis ma galerie »."; }
   $("hook").textContent = r.hook;
   const box = $("scenes"); box.innerHTML = "";
   r.scenes.forEach((s, i) => {
@@ -351,15 +362,20 @@ function show(r) {
     const v = document.createElement("div"); v.className = "vo"; v.textContent = s.voice;
     d.append(b, a, v);
     setThumb(d, s);
-    const vb = document.createElement("button"); vb.type = "button"; vb.className = "ghost"; vb.textContent = "Changer le visuel";
-    vb.style.cssText = "padding:6px 10px;font-size:.8rem;margin-top:8px";
+    const small = "padding:6px 10px;font-size:.8rem";
+    const bar = document.createElement("div"); bar.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;margin-top:8px";
+    const vb = document.createElement("button"); vb.type = "button"; vb.className = "ghost"; vb.textContent = "Changer le visuel"; vb.style.cssText = small;
+    const gb = document.createElement("button"); gb.type = "button"; gb.className = "ghost"; gb.textContent = "Depuis ma galerie"; gb.style.cssText = small;
+    const gi = document.createElement("input"); gi.type = "file"; gi.accept = "image/*,video/*"; gi.style.display = "none";
+    bar.append(vb, gb, gi);
     const vp = document.createElement("div"); vp.style.cssText = "display:none;margin-top:8px";
     const vi = document.createElement("input"); vi.maxLength = 60; vi.value = s.keyword || ""; vi.placeholder = "Mot-clé (ex. city night)";
     const row = document.createElement("div"); row.className = "row"; row.style.marginTop = "6px";
     const b1 = document.createElement("button"); b1.type = "button"; b1.className = "ghost"; b1.textContent = "Chercher";
     const b2 = document.createElement("button"); b2.type = "button"; b2.className = "ghost"; b2.textContent = "Autre proposition";
     const msg = document.createElement("div"); msg.className = "meta"; msg.style.textAlign = "left";
-    row.append(b1, b2); vp.append(vi, row, msg); d.append(vb, vp);
+    row.append(b1, b2); vp.append(vi, row);
+    d.append(bar, vp, msg);
     let pick = 0;
     const run = async (fresh) => {
       const kw = vi.value.trim();
@@ -372,13 +388,23 @@ function show(r) {
         if (!dd) throw new Error("Le serveur n’est pas branché.");
         if (!rr.ok) throw new Error(dd.error || "Erreur.");
         if (!dd.img && !dd.video) msg.textContent = "Rien trouvé pour « " + kw + " ». Essaie un autre mot en anglais.";
-        else { s.keyword = kw; s.img = dd.img || ""; s.video = dd.video || ""; setThumb(d, s); saveHist(r); msg.textContent = "Visuel remplacé."; }
+        else { s.keyword = kw; s.img = dd.img || ""; s.video = dd.video || ""; s.customLocal = false; setThumb(d, s); saveHist(r); msg.textContent = "Visuel remplacé."; }
       } catch (e) { msg.textContent = e.message || "Erreur."; }
       b1.disabled = false; b2.disabled = false;
     };
     vb.onclick = () => { vp.style.display = vp.style.display === "none" ? "block" : "none"; };
     b1.onclick = () => run(true);
     b2.onclick = () => run(false);
+    gb.onclick = () => gi.click();
+    gi.onchange = () => {
+      const f = gi.files && gi.files[0];
+      gi.value = "";
+      if (!f) return;
+      if (!/^(image|video)\//.test(f.type)) { msg.textContent = "Ce fichier n’est ni une image ni une vidéo."; return; }
+      const it = mkLocal(f);
+      if (it.type === "video") { s.video = it.url; s.img = ""; } else { s.img = it.url; s.video = ""; }
+      s.customLocal = true; setThumb(d, s); saveHist(r); msg.textContent = "Visuel de ta galerie : " + f.name;
+    };
     box.appendChild(d);
   });
   $("caption").textContent = r.caption;
@@ -400,7 +426,7 @@ $("go").onclick = async () => {
     if (!d) throw new Error("Le serveur n’est pas branché : mets l’application en ligne sur Vercel pour générer.");
     if (!r.ok) throw new Error(d.error || "Erreur.");
     if (S.ad) d.caption = (d.caption + " #pub").trim();
-    d.product = $("product").value.trim(); d.date = new Date().toLocaleDateString("fr-FR"); d.lang = S.lang; d.vstyle = $("vstyle").value;
+    d.product = $("product").value.trim(); d.date = new Date().toLocaleDateString("fr-FR"); d.lang = S.lang; d.vstyle = $("vstyle").value; applyCustomMedia(d);
     show(d);
     if (d.vstyle !== "video") loadImgs(d);
     const h = store.get("hist", []); h.unshift(d); store.set("hist", h.slice(0, 30));
@@ -432,6 +458,43 @@ if ($("vlang")) {
 }
 $("vstyle").value = S.vstyle || "photo";
 $("vstyle").onchange = () => { S.vstyle = $("vstyle").value; store.set("settings", S); };
+var customMediaFiles = [];
+const LIVE = new Set();
+function mkLocal(file) {
+  const url = URL.createObjectURL(file); LIVE.add(url);
+  return { url, type: file.type.startsWith("video/") ? "video" : "image", name: file.name };
+}
+function refreshMedia() {
+  const n = customMediaFiles.length;
+  $("cmcount").textContent = n ? n + " visuel" + (n > 1 ? "s" : "") + " sélectionné" + (n > 1 ? "s" : "") : "Aucun visuel sélectionné";
+  $("cmclr").style.display = n ? "inline-block" : "none";
+}
+$("cmbtn").onclick = () => $("cmedia").click();
+$("cmedia").onchange = () => {
+  const list = Array.from($("cmedia").files || []).filter((f) => /^(image|video)\//.test(f.type));
+  list.forEach((f) => { if (customMediaFiles.length < 20) customMediaFiles.push(mkLocal(f)); });
+  $("cmedia").value = "";
+  refreshMedia();
+  if (customMediaFiles.length >= 20) $("cmcount").textContent += " (maximum atteint)";
+};
+$("cmclr").onclick = () => { customMediaFiles = []; refreshMedia(); };
+function applyCustomMedia(d) {
+  const n = customMediaFiles.length;
+  if (!n) return;
+  d.scenes.forEach((s, i) => {
+    const it = customMediaFiles[i % n];
+    if (it.type === "video") { s.video = it.url; s.img = ""; } else { s.img = it.url; s.video = ""; }
+    s.customLocal = true;
+  });
+}
+// Un visuel importé n'existe que pendant la session : on retire ceux d'une session précédente
+function dropDeadLocal(r) {
+  let k = 0;
+  r.scenes.forEach((s) => {
+    if (s.customLocal && !LIVE.has(s.video || s.img)) { s.img = ""; s.video = ""; s.customLocal = false; k++; }
+  });
+  return k;
+}
 $("smusic").value = S.music || "calm";
 $("smusic").onchange = () => { S.music = $("smusic").value; store.set("settings", S); };
 $("mvol").oninput = () => { $("mvolv").textContent = $("mvol").value; };
@@ -597,15 +660,16 @@ async function fetchBlob(src, ms) {
 }
 async function loadVid(src) {
   if (VIDC.has(src)) return VIDC.get(src);
-  const blob = await fetchBlob(src, 15000);
-  if (!blob || !blob.size) return null;
+  const local = src.indexOf("blob:") === 0;
+  const blob = local ? null : await fetchBlob(src, 15000);
+  if (!local && (!blob || !blob.size)) return null;
   return await new Promise((res) => {
     const v = document.createElement("video");
     v.muted = true; v.setAttribute("muted", ""); v.loop = true; v.playsInline = true; v.crossOrigin = "anonymous"; v.preload = "auto";
     const t = setTimeout(() => { v.onloadeddata = null; v.onerror = null; res(null); }, 8000);
     v.onloadeddata = () => { clearTimeout(t); VIDC.set(src, v); res(v); };
     v.onerror = () => { clearTimeout(t); res(null); };
-    v.src = URL.createObjectURL(blob);
+    v.src = local ? src : URL.createObjectURL(blob);
   });
 }
 // Renvoie, pour chaque scène, { kind: "vid" | "img", el } ou null
@@ -752,10 +816,22 @@ function drawSlide(c, W, H, sc, i, p, n, md) {
     else if (md.el.complete && md.el.naturalWidth > 0) { el = md.el; ew = el.naturalWidth; eh = el.naturalHeight; }
   }
   if (el) {
-    const s = Math.max(W / ew, H / eh) * (isVid ? 1 : 1 + 0.08 * p);
-    const w = ew * s, hh = eh * s;
-    c.drawImage(el, (W - w) / 2, (H - hh) / 2, w, hh);
-    c.fillStyle = isVid ? "rgba(0,0,0,0.42)" : "rgba(0,0,0,0.45)"; c.fillRect(0, 0, W, H);
+    const base = Math.max(W / ew, H / eh);
+    if (isVid) {
+      const w = ew * base, hh = eh * base;
+      c.drawImage(el, (W - w) / 2, (H - hh) / 2, w, hh);
+      c.fillStyle = "rgba(0,0,0,0.42)";
+    } else {
+      // Ken Burns : zoom lent de 1,00 à 1,12 + léger déplacement (horizontal ou vertical selon la scène), cadrage « cover » conservé
+      const e = p * p * (3 - 2 * p);
+      const s = base * (1 + 0.12 * e), w = ew * s, hh = eh * s;
+      const dir = i % 2 === 0 ? 1 : -1, horiz = i % 4 < 2, mv = 2 * e - 1;
+      const ox = (W - w) / 2 + (horiz ? dir * ((w - W) / 2) * 0.5 * mv : 0);
+      const oy = (H - hh) / 2 + (horiz ? 0 : dir * ((hh - H) / 2) * 0.5 * mv);
+      c.drawImage(el, ox, oy, w, hh);
+      c.fillStyle = "rgba(0,0,0,0.40)";
+    }
+    c.fillRect(0, 0, W, H);
   } else {
     const g = c.createLinearGradient(0, 0, 0, H), pal = PAL[i % PAL.length];
     g.addColorStop(0, pal[0]); g.addColorStop(1, pal[1]); c.fillStyle = g; c.fillRect(0, 0, W, H);
@@ -878,7 +954,7 @@ $("cgo").onclick = async () => {
     if (!d) throw new Error("Le serveur n’est pas branché : mets l’application en ligne sur Vercel pour générer.");
     if (!r.ok) throw new Error(d.error || "Erreur.");
     if (S.ad && d.caption) d.caption = (d.caption + " #pub").trim();
-    d.product = $("ctitle").value.trim() || txt.slice(0, 40); d.date = new Date().toLocaleDateString("fr-FR"); d.lang = S.lang; d.vstyle = $("vstyle").value;
+    d.product = $("ctitle").value.trim() || txt.slice(0, 40); d.date = new Date().toLocaleDateString("fr-FR"); d.lang = S.lang; d.vstyle = $("vstyle").value; applyCustomMedia(d);
     show(d);
     if (d.vstyle !== "video") loadImgs(d);
     const hs = store.get("hist", []); hs.unshift(d); store.set("hist", hs.slice(0, 30));
