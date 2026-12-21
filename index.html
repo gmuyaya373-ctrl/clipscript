@@ -354,7 +354,11 @@ function saveHist(r) {
 function setThumb(d, s) {
   const old = d.querySelector(".th"); if (old) old.remove();
   let el = null;
-  if (s.img) { el = document.createElement("img"); el.alt = ""; el.loading = "lazy"; el.onerror = () => el.remove(); el.src = s.img; }
+  if (s.img) {
+    el = document.createElement("img"); el.alt = ""; el.loading = "lazy";
+    // Les images locales blob:/data: sont chargées directement, sans proxy ni crossOrigin.
+    el.onerror = () => el.remove(); el.src = s.img;
+  }
   else if (s.video) { el = document.createElement("div"); el.textContent = "▶"; }
   if (el) { el.classList.add("th"); d.insertBefore(el, d.firstChild); }
 }
@@ -943,11 +947,24 @@ function loadImg(src) {
   if (IMGC.has(src)) return Promise.resolve(IMGC.get(src));
   return new Promise((res) => {
     if (!src) { res(null); return; }
-    const im = new Image(); im.crossOrigin = "anonymous";
-    const t = setTimeout(() => { im.onload = null; im.onerror = null; res(null); }, 4000);
-    im.onload = () => { clearTimeout(t); if (im.complete && im.naturalWidth > 0) { IMGC.set(src, im); res(im); } else res(null); };
-    im.onerror = () => { clearTimeout(t); res(null); };
+    const local = /^(blob:|data:)/i.test(src);
+    const im = new Image();
+    // Les URL locales blob:/data: ne doivent jamais recevoir crossOrigin.
+    if (!local) im.crossOrigin = "anonymous";
+    let settled = false;
+    const finish = (value) => { if (settled) return; settled = true; clearTimeout(t); if (value) IMGC.set(src, value); res(value); };
+    const t = setTimeout(() => { im.onload = null; im.onerror = null; finish(null); }, 4000);
+    im.onload = () => {
+      if (im.complete && im.naturalWidth > 0) finish(im);
+      else finish(null);
+    };
+    im.onerror = () => finish(null);
     im.src = src;
+    if (local && typeof im.decode === "function") {
+      im.decode().then(() => {
+        if (im.naturalWidth > 0) finish(im); else finish(null);
+      }).catch(() => finish(null));
+    }
   });
 }
 async function fetchBlob(src, ms) {
@@ -956,16 +973,33 @@ async function fetchBlob(src, ms) {
 }
 async function loadVid(src) {
   if (VIDC.has(src)) return VIDC.get(src);
-  const local = src.indexOf("blob:") === 0;
+  const local = /^blob:/i.test(src);
   const blob = local ? null : await fetchBlob(src, 15000);
   if (!local && (!blob || !blob.size)) return null;
   return await new Promise((res) => {
     const v = document.createElement("video");
-    v.muted = true; v.setAttribute("muted", ""); v.loop = true; v.playsInline = true; v.crossOrigin = "anonymous"; v.preload = "auto";
-    const t = setTimeout(() => { v.onloadeddata = null; v.onerror = null; res(null); }, 8000);
-    v.onloadeddata = () => { clearTimeout(t); VIDC.set(src, v); res(v); };
-    v.onerror = () => { clearTimeout(t); res(null); };
+    v.muted = true; v.setAttribute("muted", ""); v.loop = true; v.playsInline = true; v.preload = "auto";
+    // Ne pas définir crossOrigin pour les vidéos blob: de la galerie.
+    if (!local) v.crossOrigin = "anonymous";
+    let settled = false;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true; clearTimeout(t);
+      v.removeEventListener("loadeddata", onReady);
+      v.removeEventListener("canplay", onReady);
+      v.removeEventListener("error", onError);
+      if (value) VIDC.set(src, v);
+      res(value);
+    };
+    const onReady = () => { if (v.readyState >= 2) finish(v); };
+    const onError = () => finish(null);
+    const t = setTimeout(() => finish(null), local ? 3000 : 8000);
+    v.addEventListener("loadeddata", onReady);
+    v.addEventListener("canplay", onReady);
+    v.addEventListener("error", onError);
     v.src = local ? src : URL.createObjectURL(blob);
+    try { v.load(); } catch (_) { finish(null); }
+    if (v.readyState >= 2) finish(v);
   });
 }
 // Renvoie, pour chaque scène, { kind: "vid" | "img", el } ou null
