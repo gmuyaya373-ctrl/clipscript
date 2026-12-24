@@ -1973,23 +1973,32 @@ function dubCount() {
 }
 $("dtext").oninput = dubCount; $("dlang").onchange = dubCount;
 $("dvol").oninput = () => { $("dvolv").textContent = $("dvol").value; };
-$("dfile").onchange = async () => {
+// L'aperçu visible sert aussi de source à l'export : un seul décodeur, aucun test à l'import.
+$("dfile").onchange = () => {
   const f = $("dfile").files && $("dfile").files[0];
   if (!f || DUB.busy) return;
-  const ticket = ++DUB.load;
-  if (DUB.el) { DUB.el.pause(); DUB.el.remove(); LOCAL_VIDEO_BY_URL.delete(DUB.url); URL.revokeObjectURL(DUB.url); DUB.el = null; }
-  const url = URL.createObjectURL(f), v = document.createElement("video");
-  $("dprev").src = url; $("dprev").style.display = "block"; $("dinfo").textContent = "Analyse de la vidéo…"; $("dcount").textContent = "";
-  v.src = url; LOCAL_VIDEO_BY_URL.set(url, v);
-  try {
-    await prepareVideo(v, f.name);
-    if (ticket !== DUB.load) throw new Error("remplacée");
-    if (!Number.isFinite(v.duration) || v.duration > 180) throw new Error("La durée doit être lisible et inférieure à 3 minutes.");
-    DUB.el = v; DUB.url = url; dubCount();
-  } catch (e) {
-    v.remove(); LOCAL_VIDEO_BY_URL.delete(url);
-    if (ticket === DUB.load) $("dinfo").textContent = e.message;
-  }
+  const v = $("dprev");
+  v.pause();
+  if (DUB.url) URL.revokeObjectURL(DUB.url);
+  FRAME_CACHE.delete(v); LOOP_LENGTH.delete(v);
+  DUB.el = null; DUB.url = URL.createObjectURL(f);
+  $("dinfo").textContent = "Lecture des informations…"; $("dcount").textContent = ""; $("dprog").textContent = "";
+  let fixing = false;
+  const ready = () => {
+    if (v.error || !(v.duration > 0)) return;
+    if (v.duration === Infinity) { // on force le calcul de la vraie durée
+      if (!fixing) { fixing = true; v.currentTime = 1e101; }
+      return;
+    }
+    if (fixing) { fixing = false; v.currentTime = 0; }
+    DUB.el = v; dubCount();
+  };
+  v.onloadedmetadata = v.ondurationchange = ready;
+  v.onerror = () => { DUB.el = null; $("dinfo").textContent = "Ce fichier ne peut pas être ouvert par le navigateur."; $("dcount").textContent = ""; };
+  v.style.display = "block"; v.preload = "auto"; v.muted = true; v.playsInline = true;
+  v.src = DUB.url; v.load();
+  // Après 5 s on informe seulement : la durée sera prise en compte dès qu'elle arrive.
+  setTimeout(() => { if (!DUB.el && !v.error && v.src === DUB.url) $("dinfo").textContent = "Lecture un peu longue, patiente…"; }, 5000);
 };
 // Retire les silences puis étire la voix à la durée exacte, sans changer sa hauteur (WSOLA).
 function fitVoice(ac, buf, seconds) {
@@ -2034,10 +2043,11 @@ function dubCues(text, seconds) {
 $("dgo").onclick = async () => {
   const v = DUB.el, text = $("dtext").value.trim(), say = (t) => { $("dprog").textContent = t; };
   if (!v) return say("Importe d’abord une vidéo.");
+  if (v.duration > 180) return say("La vidéo doit durer 3 minutes maximum.");
   if (!text) return say("Écris d’abord les paroles.");
   if (DUB.busy || !requireCredits(COST.dub, $("dprog"), "Il te faut " + COST.dub + " crédits.")) return;
   DUB.busy = true; $("dgo").disabled = $("dfile").disabled = true;
-  $("dout").style.display = $("ddl").style.display = "none"; $("dprev").pause();
+  $("dout").style.display = $("ddl").style.display = "none"; v.pause(); v.controls = false;
   try {
     if (!window.VideoEncoder || !window.AudioEncoder) throw new Error("Utilise une version récente de Chrome.");
     const d = v.duration, ac = getAC();
@@ -2054,6 +2064,12 @@ $("dgo").onclick = async () => {
       ms.connect(gain); gain.connect(off.destination); ms.start(0);
     }
     const mix = await off.startRendering();
+    // Lance la lecture et attend la première image avant de dimensionner le canvas.
+    v.muted = true; v.playbackRate = 1.0; v.currentTime = 0;
+    try { await v.play(); } catch (_) {}
+    let first = null;
+    for (let n = 0; n < 200 && !first; n++) { first = await grabFrame(v); if (!first) await sleep(50); }
+    if (!first) throw new Error("Ton navigateur ouvre le fichier mais n’en tire aucune image. Aucun crédit retiré.");
     // Taille d'origine conservée (réduite si besoin), sans recadrage.
     const k = Math.min(1, 1280 / Math.max(v.videoWidth, v.videoHeight), Math.sqrt(921600 / (v.videoWidth * v.videoHeight)));
     const c = $("dcv"), x = c.getContext("2d");
@@ -2085,7 +2101,7 @@ $("dgo").onclick = async () => {
     $("dout").style.display = $("ddl").style.display = "block";
     spend(COST.dub); say("Vidéo doublée prête !");
   } catch (e) { say("Création impossible : " + (e.message || "erreur")); }
-  v.pause(); $("dcv").style.display = "none";
+  v.pause(); v.controls = true; $("dcv").style.display = "none";
   DUB.busy = false; $("dgo").disabled = $("dfile").disabled = false;
 };
 </script>
