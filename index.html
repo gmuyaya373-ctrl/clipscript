@@ -963,34 +963,68 @@ function waitForSeek(video, targetTime) {
   });
 }
 
-// Positionne une vidéo importée sur le temps exact de la scène.
-// Le timeout court évite qu'un seek lent bloque définitivement l'export.
-function seekVideoFrame(video, targetTime, timeoutMs = 80) {
-  if (!video || !Number.isFinite(targetTime)) return Promise.resolve();
-  const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
-  const target = duration
-    ? Math.max(0, Math.min(targetTime % duration, Math.max(0, duration - 0.001)))
-    : Math.max(0, targetTime);
-  if (video.readyState < 2) return Promise.resolve();
-  if (Math.abs((video.currentTime || 0) - target) < 0.001) return Promise.resolve();
-
+// Positionne la vidéo et attend que l'image soit réellement décodée.
+// Ne jamais lancer un nouveau seek tant que le précédent n'est pas terminé.
+function seekVideoFrame(video, targetTime, timeoutMs = 8000) {
+  const target = Math.max(0, Math.min(targetTime, video.duration - 0.001));
+  if (!video.seeking && video.readyState >= 2 && Math.abs(video.currentTime - target) < 0.001) return Promise.resolve(true);
   return new Promise((resolve) => {
-    let settled = false;
-    const finish = () => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
+    let poll = null;
+    const finish = (ok) => {
+      clearTimeout(timer); clearInterval(poll);
       video.removeEventListener("seeked", onSeeked);
       video.removeEventListener("error", onError);
-      resolve();
+      resolve(ok);
     };
-    const onSeeked = () => finish();
-    const onError = () => finish();
-    const timer = setTimeout(finish, timeoutMs);
+    const ready = () => !video.seeking && video.readyState >= 2;
+    const onSeeked = () => {
+      const check = () => {
+        if (!ready()) return;
+        clearInterval(poll);
+        // Laisse le navigateur présenter l'image avant drawImage.
+        Promise.race([new Promise(r => requestAnimationFrame(r)), new Promise(r => setTimeout(r, 50))]).then(() => finish(true));
+      };
+      if (ready()) check(); else poll = setInterval(check, 20);
+    };
+    const onError = () => finish(false);
+    const timer = setTimeout(() => finish(false), timeoutMs);
     video.addEventListener("seeked", onSeeked, { once: true });
     video.addEventListener("error", onError, { once: true });
-    try { video.currentTime = target; } catch (_) { finish(); }
+    try { video.currentTime = target; } catch (_) { finish(false); }
   });
+}
+
+function isImportedVideo(el) { return Array.from(LOCAL_VIDEO_BY_URL.values()).includes(el); }
+function videoError(name) {
+  return Object.assign(new Error("Ton téléphone n’arrive pas à décoder la vidéo" + (name ? " « " + name + " »" : "") +
+    ". Convertis-la en MP4 (H.264) ou refais l’enregistrement, puis importe-la à nouveau. Aucun crédit vidéo n’a été retiré."), { video: true });
+}
+
+// Attache, amorce et teste une vidéo avant l'export.
+async function prepareVideo(v, name) {
+  v.muted = true; v.playsInline = true; v.preload = "auto"; v.loop = false; v.playbackRate = 1.0;
+  v.style.cssText = "position:fixed;bottom:0;right:0;width:2px;height:2px;opacity:0.01;pointer-events:none;z-index:-1";
+  if (!v.isConnected) document.body.appendChild(v);
+  if (v.readyState < 2) {
+    try { v.load(); } catch (_) {}
+    await waitForMediaElement(v, "loadeddata", 15000);
+  }
+  try { await withTimeout(v.play(), 3000, "Lecture"); await waitForNextVideoFrame(v); } catch (_) {}
+  v.pause();
+  // Certains enregistrements d'écran Android annoncent une durée infinie.
+  if (v.duration === Infinity) {
+    v.currentTime = 1e101;
+    await waitForMediaElement(v, "durationchange", 10000);
+    v.currentTime = 0;
+    await waitForMediaElement(v, "seeked", 5000);
+  }
+  if (!Number.isFinite(v.duration) || v.duration <= 0 || !v.videoWidth || v.readyState < 2) throw videoError(name);
+  if (!(await seekVideoFrame(v, Math.min(0.5, v.duration / 2)))) throw videoError(name);
+  // Test réel : une image non décodée laisse le canvas transparent.
+  const t = document.createElement("canvas"); t.width = t.height = 8;
+  const tc = t.getContext("2d");
+  tc.drawImage(v, 0, 0, 8, 8);
+  if (!tc.getImageData(0, 0, 8, 8).data.some((value, k) => k % 4 === 3 && value > 0)) throw videoError(name);
 }
 
 // Attend une nouvelle image réellement présentée, sans modifier currentTime ni attendre seeked.
@@ -1521,16 +1555,15 @@ async function drawMediaCover(c, media, W, H, sceneTime) {
   const videoEl = media && media.el;
   if (!videoEl || !(media.type === "video" || media.kind === "vid" || videoEl instanceof HTMLVideoElement)) return false;
 
+  const fail = () => { if (isImportedVideo(videoEl)) throw videoError(); return false; };
   const duration = Number.isFinite(videoEl.duration) && videoEl.duration > 0 ? videoEl.duration : 0;
-  if (!duration || videoEl.readyState < 2 || !videoEl.videoWidth || !videoEl.videoHeight) return false;
+  if (!duration || !videoEl.videoWidth || !videoEl.videoHeight) return fail();
 
-  // La timeline globale détermine la frame : vitesse réelle 1x, boucle sans écran vide.
-  const targetTime = ((Math.max(0, sceneTime) % duration) + duration) % duration;
-  try { videoEl.pause(); } catch (_) {}
-  await seekVideoFrame(videoEl, targetTime, 250);
+  // La timeline globale détermine l'image : vitesse 1x, en boucle.
+  const targetTime = Math.max(0, sceneTime) % duration;
+  if (!videoEl.paused) videoEl.pause();
+  if (!(await seekVideoFrame(videoEl, targetTime)) && !(await seekVideoFrame(videoEl, targetTime))) return fail();
 
-  // Ne jamais appeler drawImage sur une vidéo qui n'a pas encore de frame décodée.
-  if (videoEl.readyState < 2 || !videoEl.videoWidth || !videoEl.videoHeight) return false;
   const srcW = videoEl.videoWidth, srcH = videoEl.videoHeight;
   // Contain : aucune coupe ni zoom, vidéo entière centrée sur fond noir.
   const scale = Math.min(W / srcW, H / srcH);
@@ -1543,7 +1576,7 @@ async function drawMediaCover(c, media, W, H, sceneTime) {
     c.fillRect(0, 0, W, H);
     return true;
   } catch (_) {
-    return false;
+    return fail();
   }
 }
 
@@ -1585,33 +1618,9 @@ async function buildCustomMediaTimeline() {
     if (item.type === "video") {
       let el = item.el || LOCAL_VIDEO_BY_URL.get(item.url) || VIDC.get(item.url);
       if (!el) el = await loadVid(item.url);
-      if (!el) continue;
-      if (el.readyState < 2) {
-        await new Promise(resolve => {
-          let done = false;
-          const finish = () => {
-            if (done) return;
-            done = true;
-            clearTimeout(timer);
-            el.removeEventListener("loadeddata", finish);
-            el.removeEventListener("error", finish);
-            resolve();
-          };
-          const timer = setTimeout(finish, 10000);
-          el.addEventListener("loadeddata", finish, { once: true });
-          el.addEventListener("error", finish, { once: true });
-          if (el.readyState >= 2) finish();
-        });
-      }
-      const duration = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 0;
-      if (duration > 0 && el.readyState >= 2) {
-        el.muted = true;
-        el.playsInline = true;
-        el.loop = false;
-        el.playbackRate = 1.0;
-        try { el.pause(); } catch (_) {}
-        timeline.push({ type: "video", kind: "vid", el, duration });
-      }
+      if (!el) throw videoError(item.name);
+      await prepareVideo(el, item.name);
+      timeline.push({ type: "video", kind: "vid", el, duration: el.duration });
     } else {
       let el = item.el || IMGC.get(item.url) || await loadImg(item.url);
       if (el && el.complete && el.naturalWidth > 0) {
@@ -1641,6 +1650,8 @@ async function makeVideo(r) {
   $("serr").textContent = ""; $("sout").style.display = "none"; $("sdl").style.display = "none"; $("snote").textContent = "";
   if (!window.VideoEncoder || !window.Mp4Muxer) { $("serr").textContent = "L’export MP4 nécessite une version récente de Chrome avec WebCodecs."; return; }
   $("svid").disabled = true;
+  // Libère les décodeurs vidéo du téléphone pendant l'export.
+  document.querySelectorAll("video").forEach((v) => v.pause());
   let mediaList = [];
   try {
     $("sprog").textContent = "Préparation des visuels…";
@@ -1649,39 +1660,14 @@ async function makeVideo(r) {
     // Les médias personnels sont préparés séparément des scènes : ils ne dépendent
     // jamais de medias[sceneIndex] et restent présents sur toute la durée de l'export.
     const customTimeline = customMediaFiles.length ? await buildCustomMediaTimeline() : null;
-    // Chrome Android décode plus fiablement les vidéos attachées au DOM.
-    // On amorce leur décodage avant l'export, puis on les met en pause :
-    // chaque frame sera positionnée explicitement sur la timeline globale.
-    if (customTimeline && customTimeline.items.length) {
-      for (const media of customTimeline.items) {
-        if (media && media.type === "video" && media.el) {
-          const videoEl = media.el;
-          videoEl.muted = true;
-          videoEl.playsInline = true;
-          videoEl.playbackRate = 1.0;
-          videoEl.style.cssText = "position:fixed;bottom:0;right:0;width:2px;height:2px;opacity:0.01;pointer-events:none;z-index:-1";
-          if (!videoEl.isConnected) document.body.appendChild(videoEl);
-          try {
-            await videoEl.play();
-            await waitForNextVideoFrame(videoEl);
-          } catch (_) {}
-          try { videoEl.pause(); } catch (_) {}
-          if (videoEl.readyState < 2) {
-            await waitForMediaElement(videoEl, "loadeddata", 5000);
-          }
-        }
-      }
-    }
-    // Préparer aussi les visuels distants classiques sans modifier leur comportement.
     if (!customTimeline || !customTimeline.items.length) {
-      for (const media of imgs) {
-        if (media && (media.type === "video" || media.kind === "vid") && media.el) {
-          const videoEl = media.el;
-          videoEl.muted = true; videoEl.playsInline = true; videoEl.loop = true;
-          try { await videoEl.play().catch(() => {}); } catch (_) {}
-          videoEl.pause();
-          videoEl.playbackRate = 1.0;
-        }
+      for (let k = 0; k < r.scenes.length; k++) {
+        const sc = r.scenes[k], media = imgs[k];
+        const isVid = media && media.kind === "vid";
+        if (sc.customLocal && sc.video && !isVid) throw videoError();
+        if (!isVid) continue;
+        try { await prepareVideo(media.el); }
+        catch (err) { if (isImportedVideo(media.el)) throw err; imgs[k] = null; }
       }
     }
     let bufs = null, vnote = "";
@@ -1725,7 +1711,8 @@ async function makeVideo(r) {
       while (i < n - 1 && tt >= acc + durs[i]) { acc += durs[i]; i++; }
       const localSceneTime = Math.max(0, tt - acc);
       let active = imgs[i];
-      let mediaTime = localSceneTime;
+      // Une vidéo importée suit la timeline globale, sans redémarrer à chaque scène.
+      let mediaTime = active && active.kind === "vid" && isImportedVideo(active.el) ? globalTimeSec : localSceneTime;
 
       if (customTimeline && customTimeline.items.length) {
         const selected = getCustomMediaAtTime(customTimeline, globalTimeSec);
@@ -1759,7 +1746,7 @@ async function makeVideo(r) {
     $("sdl").href = url; $("sdl").download = "clipscript-" + ST.sf + "." + ext; $("sdl").style.display = "block";
     $("sprog").textContent = "Vidéo exportée avec succès !"; spend(need);
     $("snote").textContent = vnote + (bufs ? "Voix off incluse" + (V.eng ? " (" + V.eng + ")" : "") + ". " : "") + (mb ? "Ta musique est incluse. " : style !== "none" ? "Musique de fond incluse. " : "") + (result.hasAudio ? "MP4 H.264/AAC 48 kHz prêt." : "MP4 H.264 prêt sans piste audio.");
-  } catch (e) { mediaList.forEach((m3) => { if (m3 && m3.kind === "vid") m3.el.pause(); }); $("serr").textContent = "Création impossible : " + (e.message || "erreur"); }
+  } catch (e) { mediaList.forEach((m3) => { if (m3 && m3.kind === "vid") m3.el.pause(); }); $("serr").textContent = "Création impossible : " + (e.message || "erreur"); if (e.video) { $("sprog").textContent = ""; alert(e.message); } }
   $("svid").disabled = false;
 }
 $("svid").onclick = () => makeVideo(ST.cur);
@@ -1811,7 +1798,7 @@ function contact(msg) {
   $("cnote").textContent = "Les moyens de contact ne sont pas encore configurés.";
 }
 // Les achats passent désormais par les liens PACK_LINKS de la fenêtre de recharge.
-$("offers").innerHTML = "";
+if ($("offers")) $("offers").innerHTML = "";
 
 $("cwa").onclick = () => contact("Bonjour, j’ai une question sur ClipScript.");
 $("cmail").onclick = () => { if (CONTACT_EMAIL) location.href = "mailto:" + CONTACT_EMAIL + "?subject=" + encodeURIComponent("ClipScript"); else $("cnote").textContent = "E-mail non configuré."; };
