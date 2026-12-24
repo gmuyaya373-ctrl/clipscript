@@ -322,7 +322,22 @@ nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;st
 window.__muxerReady = new Promise((resolve) => { const sc=document.createElement("script"); sc.src="https://cdn." + "jsdelivr.net/npm/mp4-muxer@5.1.3/build/mp4-muxer.min.js"; sc.onload=resolve; sc.onerror=resolve; document.head.appendChild(sc); });
 </script>
 <script>
-// ---- À REMPLIR ----
+// Nettoyage immédiat de l'ancien cache PWA pour charger la version actuelle.
+(() => {
+  try {
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.getRegistrations()
+        .then(registrations => Promise.all(registrations.map(registration => registration.unregister())))
+        .catch(() => {});
+    }
+    if ("caches" in window) {
+      caches.keys()
+        .then(keys => Promise.all(keys.map(key => caches.delete(key))))
+        .catch(() => {});
+    }
+  } catch (_) {}
+})();
+ // ---- À REMPLIR ----
 const WHATSAPP = "243850414082";        // ton numéro WhatsApp avec l’indicatif, sans + ni espaces (ex. 243XXXXXXXXX)
 const CONTACT_EMAIL = "gmuyaya373@gmail.com";   // ton e-mail
 const CARD_LINKS = { pass: "", pack: "", premium: "" };  // liens de paiement par carte (facultatifs)
@@ -710,6 +725,8 @@ async function mkLocal(file) {
     video.playsInline = true;
     video.loop = true;
     video.preload = "auto";
+    video.style.cssText = "position:fixed;bottom:0;right:0;width:2px;height:2px;opacity:0.01;pointer-events:none;z-index:-1";
+    if (!video.isConnected) document.body.appendChild(video);
     video.src = url;
     try { video.load(); } catch (_) {}
     item.loaded = await waitForMediaElement(video, "loadeddata", 5000);
@@ -1509,8 +1526,11 @@ async function drawMediaCover(c, media, W, H, sceneTime) {
 
   // La timeline globale détermine la frame : vitesse réelle 1x, boucle sans écran vide.
   const targetTime = ((Math.max(0, sceneTime) % duration) + duration) % duration;
-  await seekVideoFrame(videoEl, targetTime, 120);
+  try { videoEl.pause(); } catch (_) {}
+  await seekVideoFrame(videoEl, targetTime, 250);
 
+  // Ne jamais appeler drawImage sur une vidéo qui n'a pas encore de frame décodée.
+  if (videoEl.readyState < 2 || !videoEl.videoWidth || !videoEl.videoHeight) return false;
   const srcW = videoEl.videoWidth, srcH = videoEl.videoHeight;
   // Contain : aucune coupe ni zoom, vidéo entière centrée sur fond noir.
   const scale = Math.min(W / srcW, H / srcH);
@@ -1629,6 +1649,29 @@ async function makeVideo(r) {
     // Les médias personnels sont préparés séparément des scènes : ils ne dépendent
     // jamais de medias[sceneIndex] et restent présents sur toute la durée de l'export.
     const customTimeline = customMediaFiles.length ? await buildCustomMediaTimeline() : null;
+    // Chrome Android décode plus fiablement les vidéos attachées au DOM.
+    // On amorce leur décodage avant l'export, puis on les met en pause :
+    // chaque frame sera positionnée explicitement sur la timeline globale.
+    if (customTimeline && customTimeline.items.length) {
+      for (const media of customTimeline.items) {
+        if (media && media.type === "video" && media.el) {
+          const videoEl = media.el;
+          videoEl.muted = true;
+          videoEl.playsInline = true;
+          videoEl.playbackRate = 1.0;
+          videoEl.style.cssText = "position:fixed;bottom:0;right:0;width:2px;height:2px;opacity:0.01;pointer-events:none;z-index:-1";
+          if (!videoEl.isConnected) document.body.appendChild(videoEl);
+          try {
+            await videoEl.play();
+            await waitForNextVideoFrame(videoEl);
+          } catch (_) {}
+          try { videoEl.pause(); } catch (_) {}
+          if (videoEl.readyState < 2) {
+            await waitForMediaElement(videoEl, "loadeddata", 5000);
+          }
+        }
+      }
+    }
     // Préparer aussi les visuels distants classiques sans modifier leur comportement.
     if (!customTimeline || !customTimeline.items.length) {
       for (const media of imgs) {
@@ -1825,7 +1868,7 @@ if (owner()) {
 let dp = null;
 addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); dp = e; $("inst").style.display = "block"; });
 $("inst").onclick = async () => { if (dp) { dp.prompt(); dp = null; $("inst").style.display = "none"; } };
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(() => {});
+// Enregistrement SW volontairement désactivé : le cache PWA a été purgé au chargement.
 go("create");
 </script>
 </body>
