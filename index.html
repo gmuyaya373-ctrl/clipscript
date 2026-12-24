@@ -948,14 +948,11 @@ function waitForSeek(video, targetTime) {
 
 // Positionne une vidéo importée sur le temps exact de la scène.
 // Le timeout court évite qu'un seek lent bloque définitivement l'export.
-function seekVideoFrame(video, targetTime, timeoutMs = 80) {
+function seekVideoFrame(video, targetTime, timeoutMs = 120) {
   if (!video || !Number.isFinite(targetTime)) return Promise.resolve();
-  const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
-  const target = duration
-    ? Math.max(0, Math.min(targetTime % duration, Math.max(0, duration - 0.001)))
-    : Math.max(0, targetTime);
-  if (video.readyState < 2) return Promise.resolve();
-  if (Math.abs((video.currentTime || 0) - target) < 0.001) return Promise.resolve();
+  const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 1;
+  const target = Math.max(0, targetTime % duration);
+  if (video.readyState < 2 || Math.abs((video.currentTime || 0) - target) <= 0.005) return Promise.resolve();
 
   return new Promise((resolve) => {
     let settled = false;
@@ -1500,32 +1497,24 @@ function startMusic(ac, dst, start, total, style) {
     for (let t = start + 4; t < end; t += 7) tone(880, t, 3.5, "sine", 0.012, 1.2, mg, 932);
   }
 }
-async function drawMediaCover(c, media, W, H, sceneTime) {
+async function drawMediaCover(c, media, W, H, globalTimeSec) {
   const videoEl = media && media.el;
   if (!videoEl || !(media.type === "video" || media.kind === "vid" || videoEl instanceof HTMLVideoElement)) return false;
+
+  // Les vidéos restent à vitesse normale : on échantillonne la timeline MP4
+  // à 30 images/s, sans revenir au début à chaque changement de phrase.
+  videoEl.playbackRate = 1.0;
   const duration = Number.isFinite(videoEl.duration) && videoEl.duration > 0 ? videoEl.duration : 1;
-  const targetTime = Math.max(0, sceneTime % duration);
-  if (videoEl.readyState >= 2 && Math.abs((videoEl.currentTime || 0) - targetTime) > 0.001) {
-    await new Promise((resolve) => {
-      let finished = false;
-      const finish = () => {
-        if (finished) return;
-        finished = true;
-        clearTimeout(timer);
-        videoEl.removeEventListener("seeked", finish);
-        videoEl.removeEventListener("error", finish);
-        resolve();
-      };
-      const timer = setTimeout(finish, 100);
-      videoEl.addEventListener("seeked", finish, { once: true });
-      videoEl.addEventListener("error", finish, { once: true });
-      try { videoEl.currentTime = targetTime; } catch (_) { finish(); }
-    });
-  }
+  const targetTime = Math.max(0, globalTimeSec % duration);
+  await seekVideoFrame(videoEl, targetTime, 120);
+
   const srcW = videoEl.videoWidth || 1080;
   const srcH = videoEl.videoHeight || 1920;
-  const scale = Math.max(W / srcW, H / srcH);
-  const drawW = srcW * scale, drawH = srcH * scale;
+  const coverScale = Math.max(W / srcW, H / srcH);
+  const drawW = srcW * coverScale;
+  const drawH = srcH * coverScale;
+
+  // Vidéo stable : aucun Ken Burns, uniquement un cadrage cover centré.
   if (videoEl.readyState >= 2 && videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
     c.drawImage(videoEl, (W - drawW) / 2, (H - drawH) / 2, drawW, drawH);
     c.fillStyle = "rgba(0,0,0,0.42)";
@@ -1584,7 +1573,7 @@ async function makeVideo(r) {
     for (const media of imgs) {
       if (media && (media.type === "video" || media.kind === "vid") && media.el) {
         const videoEl = media.el;
-        videoEl.muted = true; videoEl.playsInline = true; videoEl.loop = true;
+        videoEl.muted = true; videoEl.playsInline = true; videoEl.loop = true; videoEl.playbackRate = 1.0;
         try { await videoEl.play().catch(() => {}); } catch (_) {}
         videoEl.pause();
         if (videoEl.readyState < 2) {
@@ -1635,22 +1624,21 @@ async function makeVideo(r) {
     if (bufs) { let off = 0; bufs.forEach((b, i) => { const s = ac.createBufferSource(); s.buffer = b; s.connect(dst); s.start(base + off + 0.15); off += durs[i]; }); }
     let curI = -1;
     const setScene = async (k) => {
-      if (k !== curI) {
-        const previous = imgs[curI];
-        if (previous && previous.kind === "vid") previous.el.pause();
-        curI = k;
-        const current = imgs[k];
-        if (current && current.kind === "vid") {
-          try { current.el.pause(); current.el.playbackRate = 1.0; } catch (_) {}
-        }
+      // Le changement de phrase ne doit ni arrêter ni réinitialiser la vidéo.
+      // Le rendu de chaque frame la positionne sur la timeline globale.
+      if (k !== curI) curI = k;
+      const current = imgs[k];
+      if (current && current.kind === "vid" && current.el) {
+        try { current.el.playbackRate = 1.0; } catch (_) {}
       }
     };
     const drawAt = async (tt, frameIndex) => {
       let acc=0,i=0; while(i<n-1 && tt>=acc+durs[i]) { acc+=durs[i]; i++; }
       const localTime=Math.max(0,tt-acc);
+      const globalTimeSec = frameIndex / 30;
       await setScene(i);
       const active=imgs[i];
-      await drawSlide(x,W,H,r.scenes[i],i,Math.min(1,localTime/durs[i]),n,active,localTime);
+      await drawSlide(x,W,H,r.scenes[i],i,Math.min(1,localTime/durs[i]),n,active,globalTimeSec);
       $("sprog").textContent="Création de la vidéo : "+Math.round(tt)+" / "+Math.round(total)+" s. Ne quitte pas cet écran.";
     };
     await setScene(0);
