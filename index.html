@@ -1002,6 +1002,7 @@ function videoError(name) {
 
 // Dernière image valide de chaque vidéo : évite tout fond vide pendant un saut ou la boucle.
 const FRAME_CACHE = new WeakMap();
+const LOOP_LENGTH = new WeakMap();
 function hasPixels(source) {
   const t = document.createElement("canvas"); t.width = t.height = 8;
   const tc = t.getContext("2d", { willReadFrequently: true });
@@ -1035,8 +1036,14 @@ async function grabFrame(v) {
 // Garde la vidéo en lecture 1x, alignée sur la timeline, puis renvoie l'image courante.
 async function playedFrame(v, timeSec) {
   LOCAL_VIDEO_BY_URL.forEach((other) => { if (other !== v && !other.paused) other.pause(); });
-  v.muted = true; v.loop = true; v.playbackRate = 1.0;
-  const d = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 0;
+  v.muted = true; v.loop = false; v.playbackRate = 1.0;
+  // Durée réelle constatée à la fin : certains fichiers annoncent une durée fausse ou infinie.
+  if (v.ended && v.currentTime > 0.5) LOOP_LENGTH.set(v, v.currentTime);
+  const d = LOOP_LENGTH.get(v) || (Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 0);
+  if (v.ended || (d && v.currentTime >= d - 0.08)) {
+    v.currentTime = 0;
+    v.play().catch(() => {});
+  }
   const target = d ? timeSec % d : timeSec;
   let drift = v.currentTime - target;
   if (d) drift -= d * Math.round(drift / d);
