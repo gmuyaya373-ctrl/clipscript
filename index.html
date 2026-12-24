@@ -604,13 +604,14 @@ function show(r) {
     b1.onclick = () => run(true);
     b2.onclick = () => run(false);
     gb.onclick = () => gi.click();
-    gi.onchange = () => {
+    gi.onchange = async () => {
       const f = gi.files && gi.files[0];
       gi.value = "";
       if (!f) return;
       if (!/^(image|video)\//.test(f.type)) { msg.textContent = "Ce fichier n’est ni une image ni une vidéo."; return; }
-      const it = mkLocal(f);
-      if (it.type === "video") { s.video = it.url; s.img = ""; } else { s.img = it.url; s.video = ""; }
+      const it = await mkLocal(f);
+      if (it.type === "video") { s.video = it.url; s.img = ""; }
+      else { s.img = it.url; s.video = ""; }
       s.customLocal = true; setThumb(d, s); saveHist(r); msg.textContent = "Visuel de ta galerie : " + f.name;
     };
     box.appendChild(d);
@@ -668,6 +669,7 @@ $("vstyle").value = S.vstyle || "photo";
 $("vstyle").onchange = () => { S.vstyle = $("vstyle").value; store.set("settings", S); };
 var customMediaFiles = [];
 const LIVE = new Set();
+const LOCAL_VIDEO_BY_URL = new Map();
 
 function waitForMediaElement(el, readyEvent, timeoutMs = 5000) {
   return new Promise((resolve) => {
@@ -715,9 +717,10 @@ async function mkLocal(file) {
     item.height = video.videoHeight || 0;
     item.duration = Number.isFinite(video.duration) ? video.duration : 0;
     item.error = !item.loaded;
+    item.el = video;
+    // Garder l'élément décodé et son URL blob : il sera transmis au moteur MP4.
+    LOCAL_VIDEO_BY_URL.set(url, video);
     video.pause();
-    video.removeAttribute("src");
-    try { video.load(); } catch (_) {}
   } else {
     const img = new Image();
     img.src = url;
@@ -795,6 +798,11 @@ $("cmclr").onclick = () => {
   customMediaFiles.forEach((item) => {
     if (item.url) {
       LIVE.delete(item.url);
+      if (item.type === "video") {
+        const retained = LOCAL_VIDEO_BY_URL.get(item.url);
+        if (retained) { try { retained.pause(); retained.removeAttribute("src"); retained.load(); } catch (_) {} }
+        LOCAL_VIDEO_BY_URL.delete(item.url);
+      }
       try { URL.revokeObjectURL(item.url); } catch (_) {}
     }
   });
@@ -1313,6 +1321,20 @@ async function fetchBlob(src, ms) {
 }
 async function loadVid(src) {
   if (VIDC.has(src)) return VIDC.get(src);
+  const retainedLocalVideo = LOCAL_VIDEO_BY_URL.get(src);
+  if (retainedLocalVideo) {
+    if (retainedLocalVideo.readyState < 2) {
+      await new Promise((resolve) => {
+        let done = false;
+        const finish = () => { if (done) return; done = true; clearTimeout(timer); retainedLocalVideo.removeEventListener("loadeddata", finish); retainedLocalVideo.removeEventListener("error", finish); resolve(); };
+        const timer = setTimeout(finish, 10000);
+        retainedLocalVideo.addEventListener("loadeddata", finish, { once: true });
+        retainedLocalVideo.addEventListener("error", finish, { once: true });
+        if (retainedLocalVideo.readyState >= 2) finish();
+      });
+    }
+    if (retainedLocalVideo.readyState >= 2) { VIDC.set(src, retainedLocalVideo); return retainedLocalVideo; }
+  }
   const local = /^blob:/i.test(src);
   const blob = local ? null : await fetchBlob(src, 15000);
   if (!local && (!blob || !blob.size)) return null;
@@ -1350,8 +1372,8 @@ async function loadImgs(r) {
     while (next < r.scenes.length) {
       const i = next++, s = r.scenes[i];
       let m = null;
-      if (s.video) { const v = (await loadVid(s.video)) || (await loadVid(s.video)); if (v) m = { kind: "vid", el: v }; }
-      if (!m && s.img) { const im = (await loadImg(s.img)) || (await loadImg(s.img)); if (im) m = { kind: "img", el: im }; }
+      if (s.video) { const v = (await loadVid(s.video)) || (await loadVid(s.video)); if (v) m = { kind: "vid", type: "video", el: v }; }
+      if (!m && s.img) { const im = (await loadImg(s.img)) || (await loadImg(s.img)); if (im) m = { kind: "img", type: "image", el: im }; }
       out[i] = m;
     }
   };
@@ -1478,31 +1500,59 @@ function startMusic(ac, dst, start, total, style) {
     for (let t = start + 4; t < end; t += 7) tone(880, t, 3.5, "sine", 0.012, 1.2, mg, 932);
   }
 }
-function drawSlide(c, W, H, sc, i, p, n, md) {
-  const m = Math.min(W, H);
-  let el = null, ew = 0, eh = 0, isVid = false;
-  if (md && md.el) {
-    if (md.kind === "vid") { if (md.el.readyState >= 2 && md.el.videoWidth > 0 && md.el.videoHeight > 0) { el = md.el; ew = el.videoWidth; eh = el.videoHeight; isVid = true; } }
-    else if (md.el.complete && md.el.naturalWidth > 0) { el = md.el; ew = el.naturalWidth; eh = el.naturalHeight; }
+async function drawMediaCover(c, media, W, H, sceneTime) {
+  const videoEl = media && media.el;
+  if (!videoEl || !(media.type === "video" || media.kind === "vid" || videoEl instanceof HTMLVideoElement)) return false;
+  const duration = Number.isFinite(videoEl.duration) && videoEl.duration > 0 ? videoEl.duration : 1;
+  const targetTime = Math.max(0, sceneTime % duration);
+  if (videoEl.readyState >= 2 && Math.abs((videoEl.currentTime || 0) - targetTime) > 0.001) {
+    await new Promise((resolve) => {
+      let finished = false;
+      const finish = () => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timer);
+        videoEl.removeEventListener("seeked", finish);
+        videoEl.removeEventListener("error", finish);
+        resolve();
+      };
+      const timer = setTimeout(finish, 100);
+      videoEl.addEventListener("seeked", finish, { once: true });
+      videoEl.addEventListener("error", finish, { once: true });
+      try { videoEl.currentTime = targetTime; } catch (_) { finish(); }
+    });
   }
-  if (el) {
-    const base = Math.max(W / ew, H / eh);
-    if (isVid) {
-      const w = ew * base, hh = eh * base;
-      c.drawImage(el, (W - w) / 2, (H - hh) / 2, w, hh);
-      c.fillStyle = "rgba(0,0,0,0.42)";
-    } else {
-      // Ken Burns : zoom lent de 1,00 à 1,12 + léger déplacement (horizontal ou vertical selon la scène), cadrage « cover » conservé
-      const e = p * p * (3 - 2 * p);
-      const s = base * (1 + 0.12 * e), w = ew * s, hh = eh * s;
-      const dir = i % 2 === 0 ? 1 : -1, horiz = i % 4 < 2, mv = 2 * e - 1;
-      const ox = (W - w) / 2 + (horiz ? dir * ((w - W) / 2) * 0.5 * mv : 0);
-      const oy = (H - hh) / 2 + (horiz ? 0 : dir * ((hh - H) / 2) * 0.5 * mv);
-      c.drawImage(el, ox, oy, w, hh);
-      c.fillStyle = "rgba(0,0,0,0.40)";
-    }
+  const srcW = videoEl.videoWidth || 1080;
+  const srcH = videoEl.videoHeight || 1920;
+  const scale = Math.max(W / srcW, H / srcH);
+  const drawW = srcW * scale, drawH = srcH * scale;
+  if (videoEl.readyState >= 2 && videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
+    c.drawImage(videoEl, (W - drawW) / 2, (H - drawH) / 2, drawW, drawH);
+    c.fillStyle = "rgba(0,0,0,0.42)";
     c.fillRect(0, 0, W, H);
-  } else {
+    return true;
+  }
+  return false;
+}
+
+async function drawSlide(c, W, H, sc, i, p, n, md, sceneTime = 0) {
+  const m = Math.min(W, H);
+  let videoDrawn = false;
+  if (md && (md.type === "video" || md.kind === "vid" || (md.el && md.el instanceof HTMLVideoElement))) {
+    videoDrawn = await drawMediaCover(c, md, W, H, sceneTime);
+  } else if (md && md.el && md.el.complete && md.el.naturalWidth > 0) {
+    const el = md.el, ew = el.naturalWidth, eh = el.naturalHeight;
+    const base = Math.max(W / ew, H / eh);
+    const e = p * p * (3 - 2 * p);
+    const scale = base * (1 + 0.12 * e), drawW = ew * scale, drawH = eh * scale;
+    const dir = i % 2 === 0 ? 1 : -1, horiz = i % 4 < 2, mv = 2 * e - 1;
+    const ox = (W - drawW) / 2 + (horiz ? dir * ((drawW - W) / 2) * 0.5 * mv : 0);
+    const oy = (H - drawH) / 2 + (horiz ? 0 : dir * ((drawH - H) / 2) * 0.5 * mv);
+    c.drawImage(el, ox, oy, drawW, drawH);
+    c.fillStyle = "rgba(0,0,0,0.40)";
+    c.fillRect(0, 0, W, H);
+  }
+  if (!videoDrawn && !(md && md.el && md.el.complete && md.el.naturalWidth > 0)) {
     const g = c.createLinearGradient(0, 0, 0, H), pal = PAL[i % PAL.length];
     g.addColorStop(0, pal[0]); g.addColorStop(1, pal[1]); c.fillStyle = g; c.fillRect(0, 0, W, H);
   }
@@ -1530,6 +1580,25 @@ async function makeVideo(r) {
     $("sprog").textContent = "Préparation des visuels…";
     const imgs = await loadImgs(r);
     mediaList = imgs;
+    // Chrome Android décode parfois la première frame uniquement après une lecture initiale.
+    for (const media of imgs) {
+      if (media && (media.type === "video" || media.kind === "vid") && media.el) {
+        const videoEl = media.el;
+        videoEl.muted = true; videoEl.playsInline = true; videoEl.loop = true;
+        try { await videoEl.play().catch(() => {}); } catch (_) {}
+        videoEl.pause();
+        if (videoEl.readyState < 2) {
+          await new Promise((resolve) => {
+            let done = false;
+            const finish = () => { if (done) return; done = true; clearTimeout(timer); videoEl.removeEventListener("loadeddata", finish); videoEl.removeEventListener("error", finish); resolve(); };
+            const timer = setTimeout(finish, 5000);
+            videoEl.addEventListener("loadeddata", finish, { once: true });
+            videoEl.addEventListener("error", finish, { once: true });
+            if (videoEl.readyState >= 2) finish();
+          });
+        }
+      }
+    }
     let bufs = null, vnote = "";
     const nImg = imgs.filter(Boolean).length, wanted = r.scenes.filter((s) => s.img || s.video).length;
     if (!wanted) vnote += "Aucun visuel reçu du serveur : fond en dégradé. ";
@@ -1581,17 +1650,12 @@ async function makeVideo(r) {
       const localTime=Math.max(0,tt-acc);
       await setScene(i);
       const active=imgs[i];
-      if (active && active.kind === "vid") {
-        const duration = Number.isFinite(active.el.duration) && active.el.duration > 0 ? active.el.duration : durs[i];
-        const targetTime = duration > 0 ? (localTime % duration) : localTime;
-        await seekVideoFrame(active.el, targetTime, 80);
-      }
-      drawSlide(x,W,H,r.scenes[i],i,Math.min(1,localTime/durs[i]),n,active);
+      await drawSlide(x,W,H,r.scenes[i],i,Math.min(1,localTime/durs[i]),n,active,localTime);
       $("sprog").textContent="Création de la vidéo : "+Math.round(tt)+" / "+Math.round(total)+" s. Ne quitte pas cet écran.";
     };
     await setScene(0);
     if (imgs[0] && imgs[0].kind === "vid") await seekVideoFrame(imgs[0].el, 0, 80);
-    drawSlide(x,W,H,r.scenes[0],0,0,n,imgs[0]);
+    await drawSlide(x,W,H,r.scenes[0],0,0,n,imgs[0],0);
     const filename="clipscript-"+ST.sf+".mp4";
     const result=await exportWithBestEncoder(c,dst.stream.getAudioTracks()[0],total,drawAt,filename);
     imgs.forEach(m3=>{if(m3&&m3.kind==="vid")m3.el.pause();});
