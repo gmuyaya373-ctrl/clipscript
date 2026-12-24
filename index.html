@@ -1000,31 +1000,87 @@ function videoError(name) {
     ". Convertis-la en MP4 (H.264) ou refais l’enregistrement, puis importe-la à nouveau. Aucun crédit vidéo n’a été retiré."), { video: true });
 }
 
-// Attache, amorce et teste une vidéo avant l'export.
+// Dernière image valide de chaque vidéo : évite tout fond vide pendant un saut ou la boucle.
+const FRAME_CACHE = new WeakMap();
+function hasPixels(source) {
+  const t = document.createElement("canvas"); t.width = t.height = 8;
+  const tc = t.getContext("2d", { willReadFrequently: true });
+  tc.drawImage(source, 0, 0, 8, 8);
+  return tc.getImageData(0, 0, 8, 8).data.some((value, k) => k % 4 === 3 && value > 0);
+}
+async function grabFrame(v) {
+  let cache = FRAME_CACHE.get(v);
+  if (v.readyState >= 2 && v.videoWidth && v.videoHeight) {
+    if (!cache) {
+      const k = Math.min(1, 1920 / Math.max(v.videoWidth, v.videoHeight));
+      cache = { canvas: document.createElement("canvas"), ok: false, bitmap: false };
+      cache.canvas.width = Math.round(v.videoWidth * k); cache.canvas.height = Math.round(v.videoHeight * k);
+      FRAME_CACHE.set(v, cache);
+    }
+    const cc = cache.canvas.getContext("2d"), w = cache.canvas.width, h = cache.canvas.height;
+    // Sans effacement préalable : une image vide laisse la précédente en place.
+    try { if (!cache.bitmap) cc.drawImage(v, 0, 0, w, h); } catch (_) {}
+    if (cache.bitmap || (!cache.ok && !hasPixels(cache.canvas))) {
+      try {
+        const bmp = await createImageBitmap(v);
+        if (bmp.width && bmp.height) { cc.drawImage(bmp, 0, 0, w, h); cache.bitmap = true; }
+        bmp.close();
+      } catch (_) {}
+    }
+    if (!cache.ok) cache.ok = hasPixels(cache.canvas);
+  }
+  return cache && cache.ok ? cache.canvas : null;
+}
+
+// Garde la vidéo en lecture 1x, alignée sur la timeline, puis renvoie l'image courante.
+async function playedFrame(v, timeSec) {
+  LOCAL_VIDEO_BY_URL.forEach((other) => { if (other !== v && !other.paused) other.pause(); });
+  v.muted = true; v.loop = true; v.playbackRate = 1.0;
+  const d = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 0;
+  const target = d ? timeSec % d : timeSec;
+  let drift = v.currentTime - target;
+  if (d) drift -= d * Math.round(drift / d);
+  if (Math.abs(drift) > 0.35 && !v.seeking && (drift < 0 || timeSec === 0)) {
+    try { v.currentTime = target; } catch (_) {}
+    for (let k = 0; k < 150 && v.seeking; k++) await new Promise(r => setTimeout(r, 20));
+    drift = 0;
+  }
+  // En avance (encodage lent) : on attend la timeline, sans saut.
+  if (drift > 0.05) v.pause();
+  else if (v.paused) { try { await withTimeout(v.play(), 3000, "Lecture"); } catch (_) {} }
+  let frame = await grabFrame(v);
+  for (let k = 0; k < 100 && !frame; k++) {
+    await new Promise(r => setTimeout(r, 50));
+    frame = await grabFrame(v);
+  }
+  return frame;
+}
+
+// Attache et teste une vidéo en lecture continue avant l'export.
 async function prepareVideo(v, name) {
-  v.muted = true; v.playsInline = true; v.preload = "auto"; v.loop = false; v.playbackRate = 1.0;
+  v.muted = true; v.playsInline = true; v.preload = "auto"; v.loop = true; v.playbackRate = 1.0;
   v.style.cssText = "position:fixed;bottom:0;right:0;width:2px;height:2px;opacity:0.01;pointer-events:none;z-index:-1";
   if (!v.isConnected) document.body.appendChild(v);
   if (v.readyState < 2) {
     try { v.load(); } catch (_) {}
     await waitForMediaElement(v, "loadeddata", 15000);
   }
-  try { await withTimeout(v.play(), 3000, "Lecture"); await waitForNextVideoFrame(v); } catch (_) {}
-  v.pause();
-  // Certains enregistrements d'écran Android annoncent une durée infinie.
+  // Certains enregistrements d'écran annoncent une durée infinie (sans gravité si la correction échoue).
   if (v.duration === Infinity) {
     v.currentTime = 1e101;
-    await waitForMediaElement(v, "durationchange", 10000);
+    await waitForMediaElement(v, "durationchange", 5000);
     v.currentTime = 0;
-    await waitForMediaElement(v, "seeked", 5000);
   }
-  if (!Number.isFinite(v.duration) || v.duration <= 0 || !v.videoWidth || v.readyState < 2) throw videoError(name);
-  if (!(await seekVideoFrame(v, Math.min(0.5, v.duration / 2)))) throw videoError(name);
-  // Test réel : une image non décodée laisse le canvas transparent.
-  const t = document.createElement("canvas"); t.width = t.height = 8;
-  const tc = t.getContext("2d");
-  tc.drawImage(v, 0, 0, 8, 8);
-  if (!tc.getImageData(0, 0, 8, 8).data.some((value, k) => k % 4 === 3 && value > 0)) throw videoError(name);
+  try { await withTimeout(v.play(), 5000, "Lecture"); } catch (_) {}
+  let frame = null;
+  for (let k = 0; k < 200 && !frame; k++) {
+    await waitForNextVideoFrame(v);
+    frame = await grabFrame(v);
+    if (!frame) await new Promise(r => setTimeout(r, 50));
+  }
+  v.pause();
+  if (!frame) throw videoError(name);
+  try { v.currentTime = 0; } catch (_) {}
 }
 
 // Attend une nouvelle image réellement présentée, sans modifier currentTime ni attendre seeked.
@@ -1555,23 +1611,27 @@ async function drawMediaCover(c, media, W, H, sceneTime) {
   const videoEl = media && media.el;
   if (!videoEl || !(media.type === "video" || media.kind === "vid" || videoEl instanceof HTMLVideoElement)) return false;
 
-  const fail = () => { if (isImportedVideo(videoEl)) throw videoError(); return false; };
-  const duration = Number.isFinite(videoEl.duration) && videoEl.duration > 0 ? videoEl.duration : 0;
-  if (!duration || !videoEl.videoWidth || !videoEl.videoHeight) return fail();
+  const imported = isImportedVideo(videoEl);
+  const fail = () => { if (imported) throw videoError(); return false; };
+  let source = videoEl;
+  if (imported) {
+    source = await playedFrame(videoEl, Math.max(0, sceneTime));
+    if (!source) return fail();
+  } else {
+    const duration = Number.isFinite(videoEl.duration) && videoEl.duration > 0 ? videoEl.duration : 0;
+    if (!duration || !videoEl.videoWidth || !videoEl.videoHeight) return false;
+    if (!videoEl.paused) videoEl.pause();
+    if (!(await seekVideoFrame(videoEl, Math.max(0, sceneTime) % duration))) return false;
+  }
 
-  // La timeline globale détermine l'image : vitesse 1x, en boucle.
-  const targetTime = Math.max(0, sceneTime) % duration;
-  if (!videoEl.paused) videoEl.pause();
-  if (!(await seekVideoFrame(videoEl, targetTime)) && !(await seekVideoFrame(videoEl, targetTime))) return fail();
-
-  const srcW = videoEl.videoWidth, srcH = videoEl.videoHeight;
+  const srcW = source.videoWidth || source.width, srcH = source.videoHeight || source.height;
   // Contain : aucune coupe ni zoom, vidéo entière centrée sur fond noir.
   const scale = Math.min(W / srcW, H / srcH);
   const drawW = srcW * scale, drawH = srcH * scale;
   c.fillStyle = "#000";
   c.fillRect(0, 0, W, H);
   try {
-    c.drawImage(videoEl, (W - drawW) / 2, (H - drawH) / 2, drawW, drawH);
+    c.drawImage(source, (W - drawW) / 2, (H - drawH) / 2, drawW, drawH);
     c.fillStyle = "rgba(0,0,0,0.22)";
     c.fillRect(0, 0, W, H);
     return true;
@@ -1705,7 +1765,16 @@ async function makeVideo(r) {
     } else startMusic(ac, dst, base, total, style);
     if (bufs) { let off = 0; bufs.forEach((b, i) => { const s = ac.createBufferSource(); s.buffer = b; s.connect(dst); s.start(base + off + 0.15); off += durs[i]; }); }
     const FPS = 30;
+    const realTime = [...imgs, ...(customTimeline ? customTimeline.items : [])].some((m) => m && m.el && isImportedVideo(m.el));
+    let clockStart = 0;
     const drawAt = async (tt, frameIndex) => {
+      if (realTime) {
+        // La vidéo se lit à 1x : l'export ne doit pas aller plus vite qu'elle.
+        if (frameIndex === 0) clockStart = performance.now();
+        const wait = clockStart + tt * 1000 - performance.now();
+        if (wait > 0) await new Promise(r => setTimeout(r, wait));
+        else clockStart -= wait;
+      }
       const globalTimeSec = frameIndex / FPS;
       let acc = 0, i = 0;
       while (i < n - 1 && tt >= acc + durs[i]) { acc += durs[i]; i++; }
