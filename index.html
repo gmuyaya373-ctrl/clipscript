@@ -68,6 +68,13 @@ nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;st
 .redeem-green{background:#25b96a;color:#071b10;margin-top:10px}
 .success{color:#8df0ad;font-weight:700;text-align:center;margin-top:8px;min-height:1.3em}
 .security-note{font-size:.75rem}
+
+#cmpreview{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
+.cm-preview-item{position:relative;min-width:0;aspect-ratio:1/1;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--bg)}
+.cm-preview-item img,.cm-preview-item video{width:100%;height:100%;object-fit:cover;display:block}
+.cm-preview-badge{position:absolute;left:5px;bottom:5px;padding:3px 6px;border-radius:7px;background:rgba(0,0,0,.78);color:#fff;font-size:.68rem;font-weight:700}
+.cm-preview-error{position:absolute;inset:auto 4px 4px;padding:3px;background:rgba(120,20,20,.9);color:#fff;font-size:.62rem;border-radius:5px}
+
 #ownCodesBox{display:none;white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow:auto;background:var(--bg);border:1px solid var(--line);padding:10px;border-radius:10px;margin-top:8px;font-size:.78rem;text-align:left}
 @media(min-width:440px){.pack-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.pack-card{padding:12px 8px}.pack-credits{font-size:1.25rem}.pack-buy{font-size:.82rem}}
 
@@ -97,6 +104,7 @@ nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;st
       <div class="meta" id="cmcount" style="text-align:left;margin:0">Aucun visuel sélectionné</div>
       <button type="button" class="ghost" id="cmclr" style="display:none;flex:0 0 auto;padding:6px 12px">Effacer</button>
     </div>
+    <div id="cmpreview" aria-live="polite"></div>
   </div>
   <div class="card" id="f-ai">
     <label for="product" style="margin-top:0">Titre ou produit</label>
@@ -660,24 +668,139 @@ $("vstyle").value = S.vstyle || "photo";
 $("vstyle").onchange = () => { S.vstyle = $("vstyle").value; store.set("settings", S); };
 var customMediaFiles = [];
 const LIVE = new Set();
-function mkLocal(file) {
-  const url = URL.createObjectURL(file); LIVE.add(url);
-  return { url, type: file.type.startsWith("video/") ? "video" : "image", name: file.name };
+
+function waitForMediaElement(el, readyEvent, timeoutMs = 5000) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (ok) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      el.removeEventListener(readyEvent, onReady);
+      el.removeEventListener("error", onError);
+      resolve(ok);
+    };
+    const onReady = () => finish(true);
+    const onError = () => finish(false);
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    el.addEventListener(readyEvent, onReady, { once: true });
+    el.addEventListener("error", onError, { once: true });
+    if ((readyEvent === "loadeddata" && el.readyState >= 2) ||
+        (readyEvent === "load" && el.complete && el.naturalWidth > 0)) finish(true);
+  });
 }
+
+async function mkLocal(file) {
+  const url = URL.createObjectURL(file);
+  LIVE.add(url);
+  const item = {
+    url,
+    type: file.type.startsWith("video/") ? "video" : "image",
+    name: file.name,
+    width: 0,
+    height: 0,
+    loaded: false
+  };
+
+  if (item.type === "video") {
+    const video = document.createElement("video");
+    video.muted = true;
+    video.playsInline = true;
+    video.loop = true;
+    video.preload = "auto";
+    video.src = url;
+    try { video.load(); } catch (_) {}
+    item.loaded = await waitForMediaElement(video, "loadeddata", 5000);
+    item.width = video.videoWidth || 0;
+    item.height = video.videoHeight || 0;
+    item.duration = Number.isFinite(video.duration) ? video.duration : 0;
+    item.error = !item.loaded;
+    video.pause();
+    video.removeAttribute("src");
+    try { video.load(); } catch (_) {}
+  } else {
+    const img = new Image();
+    img.src = url;
+    item.loaded = await waitForMediaElement(img, "load", 5000);
+    item.width = img.naturalWidth || 0;
+    item.height = img.naturalHeight || 0;
+    item.error = !item.loaded;
+  }
+  return item;
+}
+
 function refreshMedia() {
   const n = customMediaFiles.length;
-  $("cmcount").textContent = n ? n + " visuel" + (n > 1 ? "s" : "") + " sélectionné" + (n > 1 ? "s" : "") : "Aucun visuel sélectionné";
+  $("cmcount").textContent = n
+    ? n + " média" + (n > 1 ? "s" : "") + " sélectionné" + (n > 1 ? "s" : "")
+    : "Aucun visuel sélectionné";
   $("cmclr").style.display = n ? "inline-block" : "none";
+  const grid = $("cmpreview");
+  if (!grid) return;
+  grid.innerHTML = "";
+  customMediaFiles.forEach((item) => {
+    const card = document.createElement("div");
+    card.className = "cm-preview-item";
+    card.title = item.name || "";
+    let preview;
+    if (item.type === "video") {
+      preview = document.createElement("video");
+      preview.muted = true;
+      preview.playsInline = true;
+      preview.loop = true;
+      preview.preload = "metadata";
+      preview.src = item.url;
+      preview.addEventListener("loadeddata", () => {
+        try { const p = preview.play(); if (p && p.catch) p.catch(() => {}); } catch (_) {}
+      }, { once: true });
+    } else {
+      preview = document.createElement("img");
+      preview.alt = item.name || "Image importée";
+      preview.src = item.url;
+    }
+    card.appendChild(preview);
+    const badge = document.createElement("span");
+    badge.className = "cm-preview-badge";
+    badge.textContent = item.type === "video" ? "🎬 Vidéo" : "🖼 Image";
+    card.appendChild(badge);
+    if (item.error) {
+      const err = document.createElement("span");
+      err.className = "cm-preview-error";
+      err.textContent = "Aperçu indisponible";
+      card.appendChild(err);
+    }
+    grid.appendChild(card);
+  });
 }
+
 $("cmbtn").onclick = () => $("cmedia").click();
-$("cmedia").onchange = () => {
-  const list = Array.from($("cmedia").files || []).filter((f) => /^(image|video)\//.test(f.type));
-  list.forEach((f) => { if (customMediaFiles.length < 20) customMediaFiles.push(mkLocal(f)); });
+$("cmedia").onchange = async () => {
+  const list = Array.from($("cmedia").files || []).filter((file) =>
+    file.type.startsWith("image/") || file.type.startsWith("video/")
+  );
   $("cmedia").value = "";
+  const room = Math.max(0, 20 - customMediaFiles.length);
+  const accepted = list.slice(0, room);
+  for (const file of accepted) {
+    const item = await mkLocal(file);
+    customMediaFiles.push(item);
+    refreshMedia();
+  }
   refreshMedia();
-  if (customMediaFiles.length >= 20) $("cmcount").textContent += " (maximum atteint)";
+  if (list.length > accepted.length || customMediaFiles.length >= 20) {
+    $("cmcount").textContent += " (maximum de 20 médias)";
+  }
 };
-$("cmclr").onclick = () => { customMediaFiles = []; refreshMedia(); };
+$("cmclr").onclick = () => {
+  customMediaFiles.forEach((item) => {
+    if (item.url) {
+      LIVE.delete(item.url);
+      try { URL.revokeObjectURL(item.url); } catch (_) {}
+    }
+  });
+  customMediaFiles = [];
+  refreshMedia();
+};
 function applyCustomMedia(d) {
   const n = customMediaFiles.length;
   if (!n) return;
@@ -812,6 +935,36 @@ function waitForSeek(video, targetTime) {
     video.addEventListener("seeked", onSeeked, { once: true });
     video.addEventListener("error", onError, { once: true });
     try { video.currentTime = target; } catch (e) { cleanup(e); }
+  });
+}
+
+// Positionne une vidéo importée sur le temps exact de la scène.
+// Le timeout court évite qu'un seek lent bloque définitivement l'export.
+function seekVideoFrame(video, targetTime, timeoutMs = 80) {
+  if (!video || !Number.isFinite(targetTime)) return Promise.resolve();
+  const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+  const target = duration
+    ? Math.max(0, Math.min(targetTime % duration, Math.max(0, duration - 0.001)))
+    : Math.max(0, targetTime);
+  if (video.readyState < 2) return Promise.resolve();
+  if (Math.abs((video.currentTime || 0) - target) < 0.001) return Promise.resolve();
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      video.removeEventListener("seeked", onSeeked);
+      video.removeEventListener("error", onError);
+      resolve();
+    };
+    const onSeeked = () => finish();
+    const onError = () => finish();
+    const timer = setTimeout(finish, timeoutMs);
+    video.addEventListener("seeked", onSeeked, { once: true });
+    video.addEventListener("error", onError, { once: true });
+    try { video.currentTime = target; } catch (_) { finish(); }
   });
 }
 
@@ -1180,7 +1333,7 @@ async function loadVid(src) {
     };
     const onReady = () => { if (v.readyState >= 2) finish(v); };
     const onError = () => finish(null);
-    const t = setTimeout(() => finish(null), local ? 3000 : 8000);
+    const t = setTimeout(() => finish(null), local ? 12000 : 8000);
     v.addEventListener("loadeddata", onReady);
     v.addEventListener("canplay", onReady);
     v.addEventListener("error", onError);
@@ -1329,7 +1482,7 @@ function drawSlide(c, W, H, sc, i, p, n, md) {
   const m = Math.min(W, H);
   let el = null, ew = 0, eh = 0, isVid = false;
   if (md && md.el) {
-    if (md.kind === "vid") { if (md.el.readyState >= 2 && md.el.videoWidth > 0) { el = md.el; ew = el.videoWidth; eh = el.videoHeight; isVid = true; } }
+    if (md.kind === "vid") { if (md.el.readyState >= 2 && md.el.videoWidth > 0 && md.el.videoHeight > 0) { el = md.el; ew = el.videoWidth; eh = el.videoHeight; isVid = true; } }
     else if (md.el.complete && md.el.naturalWidth > 0) { el = md.el; ew = el.naturalWidth; eh = el.naturalHeight; }
   }
   if (el) {
@@ -1412,30 +1565,33 @@ async function makeVideo(r) {
     } else startMusic(ac, dst, base, total, style);
     if (bufs) { let off = 0; bufs.forEach((b, i) => { const s = ac.createBufferSource(); s.buffer = b; s.connect(dst); s.start(base + off + 0.15); off += durs[i]; }); }
     let curI = -1;
-    const setScene = async (k, localTime) => {
+    const setScene = async (k) => {
       if (k !== curI) {
         const previous = imgs[curI];
         if (previous && previous.kind === "vid") previous.el.pause();
         curI = k;
         const current = imgs[k];
         if (current && current.kind === "vid") {
-          // Démarrage simple de la vidéo de fond : aucun seeked n'est attendu.
-          try { current.el.pause(); current.el.currentTime = 0; } catch (_) {}
-          current.el.playbackRate = 1.0;
-          try { await current.el.play(); } catch (_) {}
+          try { current.el.pause(); current.el.playbackRate = 1.0; } catch (_) {}
         }
       }
     };
     const drawAt = async (tt, frameIndex) => {
       let acc=0,i=0; while(i<n-1 && tt>=acc+durs[i]) { acc+=durs[i]; i++; }
       const localTime=Math.max(0,tt-acc);
-      await setScene(i,localTime);
+      await setScene(i);
       const active=imgs[i];
-      if (active && active.kind === "vid") await waitForNextVideoFrame(active.el);
+      if (active && active.kind === "vid") {
+        const duration = Number.isFinite(active.el.duration) && active.el.duration > 0 ? active.el.duration : durs[i];
+        const targetTime = duration > 0 ? (localTime % duration) : localTime;
+        await seekVideoFrame(active.el, targetTime, 80);
+      }
       drawSlide(x,W,H,r.scenes[i],i,Math.min(1,localTime/durs[i]),n,active);
       $("sprog").textContent="Création de la vidéo : "+Math.round(tt)+" / "+Math.round(total)+" s. Ne quitte pas cet écran.";
     };
-    await setScene(0,0); if (imgs[0] && imgs[0].kind === "vid") await waitForNextVideoFrame(imgs[0].el); drawSlide(x,W,H,r.scenes[0],0,0,n,imgs[0]);
+    await setScene(0);
+    if (imgs[0] && imgs[0].kind === "vid") await seekVideoFrame(imgs[0].el, 0, 80);
+    drawSlide(x,W,H,r.scenes[0],0,0,n,imgs[0]);
     const filename="clipscript-"+ST.sf+".mp4";
     const result=await exportWithBestEncoder(c,dst.stream.getAudioTracks()[0],total,drawAt,filename);
     imgs.forEach(m3=>{if(m3&&m3.kind==="vid")m3.el.pause();});
