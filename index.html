@@ -1975,10 +1975,10 @@ function dubCount() {
   if (!d) { $("dcount").textContent = ""; return; }
   $("dinfo").textContent = "Vidéo importée : " + d.toFixed(1) + " secondes · ~" + Math.round(d * DUB_RATE) + " mots recommandés";
   $("dcount").textContent = "Durée estimée des paroles : " + est.toFixed(1) + "s / " + d.toFixed(1) + "s — " +
-    (!est ? "écris au moins 2 mots" : est + 0.5 > d + 1 ? "la vidéo bouclera jusqu’à la fin de la voix ✅" :
-    est + 0.5 < d - 1 ? (short ? "la vidéo s’arrêtera après les paroles ✅" : "la vidéo continuera après les paroles ✅") : "Synchronisation parfaite ✅");
+    (!est ? "écris au moins 2 mots" : est + 0.4 > d + 1 ? "la vidéo bouclera jusqu’à la fin de la voix ✅" :
+    est + 0.4 < d - 1 ? (short ? "la vidéo s’arrêtera après les paroles ✅" : "la vidéo continuera après les paroles ✅") : "Synchronisation parfaite ✅");
 }
-$("dtext").oninput = dubCount; $("dend").onchange = dubCount; $("dlang").onchange = dubCount;
+$("dtext").oninput = () => { $("dprog").textContent = ""; dubCount(); }; $("dend").onchange = dubCount; $("dlang").onchange = dubCount;
 $("dvol").oninput = () => { $("dvolv").textContent = $("dvol").value; };
 // L'aperçu visible sert aussi de source à l'export : un seul décodeur, aucun test à l'import.
 $("dfile").onchange = () => {
@@ -2005,7 +2005,7 @@ $("dfile").onchange = () => {
   const url = DUB.url;
   let retried = false;
   v.onerror = async () => {
-    if (DUB.url !== url && !retried) return;
+    if ((DUB.url !== url && !retried) || !v.error || DUB.busy) return;
     DUB.el = null; $("dcount").textContent = "";
     const code = v.error ? v.error.code : 0;
     if (!retried) {
@@ -2067,7 +2067,7 @@ $("dwrite").onclick = async () => {
     let best = "", gap = Infinity, backup = false;
     try {
     for (let k = 0; k < 2 && gap > n * 0.1; k++) {
-      const r = await fetch("/api/generate", { method: "POST", headers: hdr(), body: JSON.stringify({
+      const r = await fetch("/api/generate", { method: "POST", headers: hdr(), signal: AbortSignal.timeout(30000), body: JSON.stringify({
         product: idea, platform: "tiktok", duration: [30, 45, 60].find((x) => x >= v.duration) || 60,
         notes: "Voix off en français fluide. Exactement " + n + " mots au total (vidéo de " + Math.round(v.duration) + " s), phrases courtes, sans hashtags ni indications de scène.",
         tone: $("tone").value, lang: "fr", visualStyle: $("vstyle").value }) });
@@ -2108,10 +2108,11 @@ $("dgo").onclick = async () => {
   const v = DUB.el, text = $("dtext").value.trim(), say = (t) => { $("dprog").textContent = t; };
   if (!v) return say("Importe d’abord une vidéo.");
   if (v.duration > 180) return say("La vidéo doit durer 3 minutes maximum.");
-  if (dubWords(text).length < 2) return say("Écris au moins 2 mots.");
+  if (dubWords(text).length < 2) return say($("didea").value.trim() && !text ? "La zone « Écris les paroles » est vide : appuie sur « ✨ Écrire le script » ou tape ton texte." : "Écris au moins 2 mots dans « Écris les paroles ».");
   if (DUB.busy || !requireCredits(COST.dub, $("dprog"), "Il te faut " + COST.dub + " crédits.")) return;
   DUB.busy = true; $("dgo").disabled = $("dfile").disabled = true;
   $("dout").style.display = $("ddl").style.display = "none"; v.pause(); v.controls = false;
+  let wake = null;
   try {
     if (!window.VideoEncoder || !window.AudioEncoder) throw new Error("Utilise une version récente de Chrome.");
     const d = v.duration, ac = getAC();
@@ -2119,20 +2120,27 @@ $("dgo").onclick = async () => {
     say("Création de la voix off…");
     const voice = trimVoice(ac, await ttsBuf(text, $("dlang").value, ac, () => say("Quota voix, patiente…")));
     // La durée finale suit la voix ; la vidéo boucle si nécessaire.
-    const total = $("dend").checked ? voice.duration + 0.5 : Math.max(voice.duration + 0.5, d);
+    const total = $("dend").checked ? voice.duration + 0.4 : Math.max(voice.duration + 0.4, d);
     const loops = total > d + 0.1;
     const off = new OfflineAudioContext(2, Math.ceil(total * 48000), 48000);
     const vs = off.createBufferSource(); vs.buffer = voice; vs.connect(off.destination); vs.start(0);
     const file = $("dmusic").files && $("dmusic").files[0];
     if (file) {
       const ms = off.createBufferSource(), gain = off.createGain();
-      ms.buffer = await ac.decodeAudioData(await file.arrayBuffer()); ms.loop = true;
+      try { ms.buffer = await ac.decodeAudioData(await file.arrayBuffer()); }
+      catch (_) { throw new Error("Musique illisible : choisis un autre MP3 ou retire-le. Aucun crédit retiré."); }
+      ms.loop = true;
       gain.gain.value = Number($("dvol").value) / 100;
       ms.connect(gain); gain.connect(off.destination); ms.start(0);
     }
     const mix = await off.startRendering();
     // Lance la lecture et attend la première image avant de dimensionner le canvas.
-    v.muted = true; v.playbackRate = 1.0; v.currentTime = 0;
+    v.style.cssText = "position:fixed;bottom:0;right:0;width:2px;height:2px;opacity:0.01;pointer-events:none";
+    document.body.appendChild(v); // reste actif même si on change d'onglet
+    FRAME_CACHE.delete(v); // aucune image d'un export précédent
+    try { wake = await navigator.wakeLock.request("screen"); } catch (_) {}
+    v.muted = true; v.playbackRate = 1.0;
+    await seekVideoFrame(v, 0);
     try { await v.play(); } catch (_) {}
     let first = null;
     for (let n = 0; n < 200 && !first; n++) { first = await grabFrame(v); if (!first) await sleep(50); }
@@ -2152,7 +2160,9 @@ $("dgo").onclick = async () => {
       // Les derniers instants gardent l'image finale au lieu de reboucler au début.
       if (loops || t < d - 0.15 || !frame) frame = await playedFrame(v, t); else v.pause();
       if (!frame) throw videoError();
-      x.drawImage(frame, 0, 0, c.width, c.height);
+      const z = Math.min(c.width / frame.width, c.height / frame.height);
+      x.fillStyle = "#000"; x.fillRect(0, 0, c.width, c.height);
+      x.drawImage(frame, (c.width - frame.width * z) / 2, (c.height - frame.height * z) / 2, frame.width * z, frame.height * z);
       const cue = cues.find((q) => t < q.end) || cues[cues.length - 1];
       const fs = Math.round(Math.min(c.width, c.height) * 0.065);
       x.font = "700 " + fs + "px system-ui,sans-serif"; x.textAlign = "center"; x.textBaseline = "middle";
@@ -2163,12 +2173,16 @@ $("dgo").onclick = async () => {
     };
     const res = await encodeMp4(c, mix, total, drawAt);
     if (!res.hasAudio) throw new Error("Ton navigateur n’a pas pu encoder le son AAC. Aucun crédit retiré.");
+    if ($("ddl").href.startsWith("blob:")) URL.revokeObjectURL($("ddl").href);
     const out = URL.createObjectURL(res.blob);
     $("dout").src = out; $("ddl").href = out; $("ddl").download = "clipscript-doublage.mp4";
     $("dout").style.display = $("ddl").style.display = "block";
     spend(COST.dub); say("Vidéo doublée prête !");
   } catch (e) { say("Création impossible : " + (e.message || "erreur")); }
   v.pause(); v.controls = true; $("dcv").style.display = "none";
+  v.style.cssText = "display:block;width:100%;max-height:320px;margin-top:10px;background:#000";
+  $("dinfo").before(v);
+  if (wake) wake.release().catch(() => {});
   DUB.busy = false; $("dgo").disabled = $("dfile").disabled = false;
 };
 </script>
