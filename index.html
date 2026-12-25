@@ -189,6 +189,10 @@ nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;st
     <video id="dprev" controls muted playsinline style="display:none;width:100%;max-height:320px;margin-top:10px;background:#000"></video>
     <p id="dinfo"></p>
     <label for="dtext">2. Écris les paroles</label>
+    <label for="didea">Idée rapide (optionnel)</label>
+    <input id="didea" maxlength="200" placeholder="Ex. Démo de mon application">
+    <button type="button" id="dwrite" class="ghost" style="margin:8px 0">✨ Écrire le script adapté à la vidéo</button>
+    <p id="dstatus"></p>
     <textarea id="dtext" rows="6" placeholder="Ton script…"></textarea>
     <p id="dcount"></p>
     <label for="dlang">3. Voix off</label>
@@ -1965,11 +1969,11 @@ go("create");
 const DUB = { el: null, url: null, busy: false, load: 0 };
 const dubWords = (t) => t.trim().split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w));
 function dubCount() {
-  const d = DUB.el ? DUB.el.duration : 0, rate = $("dlang").value === "en" ? 2.6 : 2.45, est = dubWords($("dtext").value).length / rate;
+  const d = DUB.el ? DUB.el.duration : 0, rate = $("dlang").value === "en" ? 2.6 : 2.5, est = dubWords($("dtext").value).length / rate;
   if (!d) { $("dcount").textContent = ""; return; }
   $("dinfo").textContent = "Vidéo importée : " + d.toFixed(1) + " secondes · ~" + Math.round(d * rate) + " mots recommandés";
   $("dcount").textContent = "Durée estimée des paroles : " + est.toFixed(1) + "s / " + d.toFixed(1) + "s — " +
-    (est < d * 0.88 ? "Texte trop court ⚠️" : est > d * 1.12 ? "Texte trop long ⚠️" : "Bonne longueur ✅");
+    (est < d * 0.88 ? "Texte trop court ⚠️" : est > d * 1.12 ? "Texte trop long ⚠️" : "Synchronisation parfaite ✅");
 }
 $("dtext").oninput = dubCount; $("dlang").onchange = dubCount;
 $("dvol").oninput = () => { $("dvolv").textContent = $("dvol").value; };
@@ -1999,6 +2003,41 @@ $("dfile").onchange = () => {
   v.src = DUB.url; v.load();
   // Après 5 s on informe seulement : la durée sera prise en compte dès qu'elle arrive.
   setTimeout(() => { if (!DUB.el && !v.error && v.src === DUB.url) $("dinfo").textContent = "Lecture un peu longue, patiente…"; }, 5000);
+};
+// Script IA calibré sur la durée de la vidéo (~2,5 mots par seconde), via /api/generate.
+function dubFit(text, max) {
+  const parts = text.match(/[^.!?…]+[.!?…]*/g) || [text];
+  while (parts.length > 1 && dubWords(parts.join(" ")).length > max) parts.pop();
+  return parts.map((t) => t.trim()).join(" ");
+}
+$("dwrite").onclick = async () => {
+  const say = (t) => { $("dstatus").textContent = t; };
+  const v = DUB.el, idea = $("didea").value.trim(), url = DUB.url;
+  if (!v) return say("Importe d’abord une vidéo.");
+  if (idea.length < 3) return say("Écris une idée en quelques mots.");
+  if (DUB.busy) return;
+  const n = Math.max(3, Math.round(v.duration * 2.5)), btn = $("dwrite");
+  btn.disabled = true; say("Écriture du script…");
+  try {
+    let best = "", gap = Infinity;
+    for (let k = 0; k < 2 && gap > n * 0.1; k++) {
+      const r = await fetch("/api/generate", { method: "POST", headers: hdr(), body: JSON.stringify({
+        product: idea, platform: "tiktok", duration: [30, 45, 60].find((x) => x >= v.duration) || 60,
+        notes: "Voix off en français fluide. Exactement " + n + " mots au total (vidéo de " + Math.round(v.duration) + " s), phrases courtes, sans hashtags ni indications de scène.",
+        tone: $("tone").value, lang: "fr", visualStyle: $("vstyle").value }) });
+      const d = await r.json().catch(() => null);
+      if (!d) throw new Error("Le serveur n’est pas branché.");
+      if (!r.ok) throw new Error(d.error || "Erreur.");
+      const text = dubFit((d.scenes || []).map((x) => (x.voice || "").trim()).filter(Boolean).join(" "), Math.round(n * 1.1));
+      const diff = Math.abs(dubWords(text).length - n);
+      if (text && diff < gap) { best = text; gap = diff; }
+    }
+    if (!best) throw new Error("L’IA n’a renvoyé aucun texte. Réessaie.");
+    if (url !== DUB.url) throw new Error("La vidéo a changé : relance l’écriture.");
+    $("dtext").value = best; $("dlang").value = "fr"; dubCount();
+    say(gap <= n * 0.12 ? "Synchronisation parfaite ✅" : "Script écrit (" + dubWords(best).length + " mots pour " + n + " visés) : ajuste-le ou relance ⚠️");
+  } catch (e) { say(e.message || "Erreur. Réessaie."); }
+  btn.disabled = false;
 };
 // Retire les silences puis étire la voix à la durée exacte, sans changer sa hauteur (WSOLA).
 function fitVoice(ac, buf, seconds) {
