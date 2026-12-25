@@ -1986,7 +1986,8 @@ $("dfile").onchange = () => {
   if (!f || DUB.busy) return;
   const v = $("dprev");
   v.pause();
-  if (DUB.url) URL.revokeObjectURL(DUB.url);
+  v.onloadedmetadata = v.ondurationchange = v.onerror = null;
+  const old = DUB.url;
   FRAME_CACHE.delete(v); LOOP_LENGTH.delete(v);
   DUB.el = null; DUB.url = URL.createObjectURL(f);
   $("dinfo").textContent = "Lecture des informations…"; $("dcount").textContent = ""; $("dprog").textContent = "";
@@ -2001,9 +2002,34 @@ $("dfile").onchange = () => {
     DUB.el = v; dubCount();
   };
   v.onloadedmetadata = v.ondurationchange = ready;
-  v.onerror = () => { DUB.el = null; $("dinfo").textContent = "Ce fichier ne peut pas être ouvert par le navigateur."; $("dcount").textContent = ""; };
+  const url = DUB.url;
+  let retried = false;
+  v.onerror = async () => {
+    if (DUB.url !== url && !retried) return;
+    DUB.el = null; $("dcount").textContent = "";
+    const code = v.error ? v.error.code : 0;
+    if (!retried) {
+      // Seconde tentative : copie du fichier en mémoire (lecture directe impossible sur certains Android).
+      retried = true;
+      try {
+        const copy = new Blob([await f.arrayBuffer()], { type: f.type || "video/mp4" });
+        if (DUB.url !== url) return;
+        DUB.url = URL.createObjectURL(copy);
+        v.src = DUB.url; v.load();
+        URL.revokeObjectURL(url);
+        return;
+      } catch (_) {
+        $("dinfo").textContent = "Le téléphone refuse la lecture du fichier. Enregistre la vidéo dans la galerie puis choisis-la à nouveau.";
+        return;
+      }
+    }
+    $("dinfo").textContent = "Ce fichier ne peut pas être ouvert par le navigateur (erreur " + code + ").";
+  };
   v.style.display = "block"; v.preload = "auto"; v.muted = true; v.playsInline = true;
   v.src = DUB.url; v.load();
+  if (old) URL.revokeObjectURL(old); // uniquement l'ancienne vidéo, jamais pendant un export
+  // Permet de choisir à nouveau le même fichier.
+  $("dfile").onclick = () => { $("dfile").value = ""; };
   // Après 5 s on informe seulement : la durée sera prise en compte dès qu'elle arrive.
   setTimeout(() => { if (!DUB.el && !v.error && v.src === DUB.url) $("dinfo").textContent = "Lecture un peu longue, patiente…"; }, 5000);
 };
