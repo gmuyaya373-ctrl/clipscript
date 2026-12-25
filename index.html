@@ -201,7 +201,7 @@ nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;st
     <input id="dmusic" type="file" accept="audio/*">
     <label for="dvol">Volume de la musique : <span id="dvolv">15</span> %</label>
     <input id="dvol" type="range" min="0" max="60" value="15" style="width:100%">
-    <label style="display:flex;gap:8px;align-items:center"><input id="dend" type="checkbox" checked style="width:auto"> Terminer la vidéo juste après les paroles</label>
+    <label style="display:flex;gap:8px;align-items:center"><input id="dend" type="checkbox" autocomplete="off" style="width:auto"> Terminer la vidéo juste après les paroles</label>
     <button id="dgo" class="go" style="margin-top:14px">4. Générer la vidéo doublée (4 crédits)</button>
     <p id="dprog"></p>
     <canvas id="dcv" style="display:none;width:100%"></canvas>
@@ -1065,7 +1065,7 @@ async function grabFrame(v) {
 }
 
 // Garde la vidéo en lecture 1x, alignée sur la timeline, puis renvoie l'image courante.
-async function playedFrame(v, timeSec) {
+async function playedFrame(v, timeSec, maxDrift = 0.35) {
   LOCAL_VIDEO_BY_URL.forEach((other) => { if (other !== v && !other.paused) other.pause(); });
   v.muted = true; v.loop = false; v.playbackRate = 1.0;
   // Durée réelle constatée à la fin : certains fichiers annoncent une durée fausse ou infinie.
@@ -1078,7 +1078,7 @@ async function playedFrame(v, timeSec) {
   const target = d ? timeSec % d : timeSec;
   let drift = v.currentTime - target;
   if (d) drift -= d * Math.round(drift / d);
-  if (Math.abs(drift) > 0.35 && !v.seeking && (drift < 0 || timeSec === 0)) {
+  if (Math.abs(drift) > maxDrift && !v.seeking && (drift < 0 || timeSec === 0)) {
     try { v.currentTime = target; } catch (_) {}
     for (let k = 0; k < 150 && v.seeking; k++) await new Promise(r => setTimeout(r, 20));
     drift = 0;
@@ -2120,9 +2120,10 @@ $("dgo").onclick = async () => {
     say("Création de la voix off…");
     const voice = trimVoice(ac, await ttsBuf(text, $("dlang").value, ac, () => say("Quota voix, patiente…")));
     // La durée finale suit la voix ; la vidéo boucle si nécessaire.
-    const total = $("dend").checked ? voice.duration + 0.4 : Math.max(voice.duration + 0.4, d);
-    const loops = total > d + 0.1;
-    const off = new OfflineAudioContext(2, Math.ceil(total * 48000), 48000);
+    const stopAfterSpeech = $("dend").checked;
+    const targetDuration = stopAfterSpeech ? voice.duration + 0.4 : Math.max(d, voice.duration + 0.4);
+    const loops = targetDuration > d + 0.1;
+    const off = new OfflineAudioContext(2, Math.ceil(targetDuration * 48000), 48000);
     const vs = off.createBufferSource(); vs.buffer = voice; vs.connect(off.destination); vs.start(0);
     const file = $("dmusic").files && $("dmusic").files[0];
     if (file) {
@@ -2158,7 +2159,7 @@ $("dgo").onclick = async () => {
       const wait = start + t * 1000 - performance.now();
       if (wait > 0) await sleep(wait); else start -= wait;
       // Les derniers instants gardent l'image finale au lieu de reboucler au début.
-      if (loops || t < d - 0.15 || !frame) frame = await playedFrame(v, t); else v.pause();
+      if (loops || t < d - 0.15 || !frame) frame = await playedFrame(v, t, 0.25); else v.pause();
       if (!frame) throw videoError();
       const z = Math.min(c.width / frame.width, c.height / frame.height);
       x.fillStyle = "#000"; x.fillRect(0, 0, c.width, c.height);
@@ -2169,15 +2170,15 @@ $("dgo").onclick = async () => {
       x.lineJoin = "round"; x.lineWidth = fs * 0.2; x.strokeStyle = "#000"; x.fillStyle = "#fff";
       const lines = wrapT(x, cue.text, c.width * 0.86);
       lines.forEach((l, n) => { const py = c.height * 0.8 + (n - (lines.length - 1) / 2) * fs * 1.25; x.strokeText(l, c.width / 2, py); x.fillText(l, c.width / 2, py); });
-      say("Création de la vidéo : " + Math.round(t) + " / " + Math.round(total) + " s. Ne quitte pas cet écran.");
+      say("Création de la vidéo : " + Math.round(t) + " / " + Math.round(targetDuration) + " s. Ne quitte pas cet écran.");
     };
-    const res = await encodeMp4(c, mix, total, drawAt);
+    const res = await encodeMp4(c, mix, targetDuration, drawAt);
     if (!res.hasAudio) throw new Error("Ton navigateur n’a pas pu encoder le son AAC. Aucun crédit retiré.");
     if ($("ddl").href.startsWith("blob:")) URL.revokeObjectURL($("ddl").href);
     const out = URL.createObjectURL(res.blob);
     $("dout").src = out; $("ddl").href = out; $("ddl").download = "clipscript-doublage.mp4";
     $("dout").style.display = $("ddl").style.display = "block";
-    spend(COST.dub); say("Vidéo doublée prête !");
+    spend(COST.dub); say("Vidéo doublée prête ! Durée : " + targetDuration.toFixed(1) + " s.");
   } catch (e) { say("Création impossible : " + (e.message || "erreur")); }
   v.pause(); v.controls = true; $("dcv").style.display = "none";
   v.style.cssText = "display:block;width:100%;max-height:320px;margin-top:10px;background:#000";
