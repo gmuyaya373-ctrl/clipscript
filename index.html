@@ -2010,6 +2010,22 @@ function dubFit(text, max) {
   while (parts.length > 1 && dubWords(parts.join(" ")).length > max) parts.pop();
   return parts.map((t) => t.trim()).join(" ");
 }
+// Secours sans IA : texte générique autour de l'idée, au nombre de mots visé.
+function dubFallback(idea, n) {
+  const intro = "Parlons de ce sujet : " + idea.replace(/[.!?…]+$/, "") + ".";
+  const bank = ["Regarde bien ce qui suit.", "Chaque détail a son importance.", "Prends un instant pour observer attentivement.",
+    "Ce moment mérite toute ton attention.", "Les images parlent d’elles-mêmes.", "On découvre les choses étape par étape.",
+    "Tu vas peut-être voir cela autrement.", "Reste concentré jusqu’à la fin.", "Voici un point à retenir.",
+    "Et ce n’est pas terminé.", "Qu’est-ce que tu remarques en premier ?", "Parfois, un simple regard change tout.",
+    "Garde cette idée en tête.", "Maintenant, à toi de te faire un avis.", "Dis-moi ce que tu en penses en commentaire."];
+  const tail = ["Voilà.", "À bientôt.", "Merci d’avoir regardé.", "Merci et à bientôt."];
+  const count = (t) => dubWords(t).length, out = [intro];
+  let total = count(intro);
+  for (let i = 0; total + count(bank[i % bank.length]) <= n; i++) { out.push(bank[i % bank.length]); total += count(bank[i % bank.length]); }
+  const last = tail.filter((t) => count(t) <= n - total).pop();
+  if (last) out.push(last);
+  return out.join(" ");
+}
 $("dwrite").onclick = async () => {
   const say = (t) => { $("dstatus").textContent = t; };
   const v = DUB.el, idea = $("didea").value.trim(), url = DUB.url;
@@ -2019,7 +2035,8 @@ $("dwrite").onclick = async () => {
   const n = Math.max(3, Math.round(v.duration * 2.5)), btn = $("dwrite");
   btn.disabled = true; say("Écriture du script…");
   try {
-    let best = "", gap = Infinity;
+    let best = "", gap = Infinity, backup = false;
+    try {
     for (let k = 0; k < 2 && gap > n * 0.1; k++) {
       const r = await fetch("/api/generate", { method: "POST", headers: hdr(), body: JSON.stringify({
         product: idea, platform: "tiktok", duration: [30, 45, 60].find((x) => x >= v.duration) || 60,
@@ -2032,10 +2049,11 @@ $("dwrite").onclick = async () => {
       const diff = Math.abs(dubWords(text).length - n);
       if (text && diff < gap) { best = text; gap = diff; }
     }
-    if (!best) throw new Error("L’IA n’a renvoyé aucun texte. Réessaie.");
+    } catch (e) { console.warn("Script IA indisponible :", e.message); }
+    if (!best) { best = dubFallback(idea, n); gap = Math.abs(dubWords(best).length - n); backup = true; }
     if (url !== DUB.url) throw new Error("La vidéo a changé : relance l’écriture.");
     $("dtext").value = best; $("dlang").value = "fr"; dubCount();
-    say(gap <= n * 0.12 ? "Synchronisation parfaite ✅" : "Script écrit (" + dubWords(best).length + " mots pour " + n + " visés) : ajuste-le ou relance ⚠️");
+    say(backup ? "IA indisponible : texte de secours générique, à personnaliser ⚠️" : gap <= n * 0.12 ? "Synchronisation parfaite ✅" : "Script écrit (" + dubWords(best).length + " mots pour " + n + " visés) : ajuste-le ou relance ⚠️");
   } catch (e) { say(e.message || "Erreur. Réessaie."); }
   btn.disabled = false;
 };
