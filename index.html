@@ -2096,6 +2096,46 @@ function trimVoice(ac, buf) {
   out.getChannelData(0).set(x.subarray(a, b + 1));
   return out;
 }
+// Découpe en segments de 180 caractères maximum (limite d'un appel TTS), sans perdre un mot.
+function dubSegments(text, max = 180) {
+  const out = [];
+  let current = "";
+  const push = () => { if (current && dubWords(current).length) out.push(current); current = ""; };
+  (text.match(/[^.!?…\n]+[.!?…]*|[.!?…]+/g) || []).forEach((sentence) => {
+    sentence.trim().split(/\s+/).filter(Boolean).forEach((word, i) => {
+      const parts = word.match(new RegExp(".{1," + max + "}", "gu")) || [];
+      parts.forEach((part) => {
+        // Les phrases courtes sont regroupées pour limiter le nombre d'appels.
+        const fullSentence = i === 0 && current && current.length + sentence.trim().length + 1 > max;
+        if (fullSentence || (current && current.length + part.length + 1 > max)) push();
+        current += (current ? " " : "") + part;
+        i = -1;
+      });
+    });
+  });
+  push();
+  return out;
+}
+// Génère chaque segment, colle les extraits et cale les sous-titres sur leur durée réelle.
+async function dubVoice(ac, text, lang, say) {
+  const segments = dubSegments(text), clips = [];
+  for (let k = 0; k < segments.length; k++) {
+    say("Création de la voix off " + (k + 1) + " / " + segments.length + "…");
+    clips.push(trimVoice(ac, await ttsBuf(segments[k], lang, ac, () => say("Quota voix, patiente… (" + (k + 1) + " / " + segments.length + ")"))));
+  }
+  const rate = clips[0].sampleRate, gap = 0.15, cues = [];
+  const lengths = clips.map((c) => Math.round(c.duration * rate));
+  const total = lengths.reduce((a, b) => a + b, 0) + Math.round(gap * rate) * (clips.length - 1);
+  const voice = ac.createBuffer(1, total, rate), y = voice.getChannelData(0);
+  let offset = 0;
+  clips.forEach((clip, k) => {
+    const x = clip.getChannelData(0), step = clip.sampleRate / rate, start = offset / rate;
+    for (let i = 0; i < lengths[k] && offset + i < total; i++) y[offset + i] = x[Math.min(x.length - 1, Math.floor(i * step))];
+    dubCues(segments[k], lengths[k] / rate).forEach((q) => cues.push({ text: q.text, end: start + q.end }));
+    offset += lengths[k] + Math.round(gap * rate);
+  });
+  return { voice, cues };
+}
 // Sous-titres courts, répartis selon la longueur du texte sur toute la durée.
 function dubCues(text, seconds) {
   const groups = []; let g = [];
@@ -2117,8 +2157,7 @@ $("dgo").onclick = async () => {
     if (!window.VideoEncoder || !window.AudioEncoder) throw new Error("Utilise une version récente de Chrome.");
     const d = v.duration, ac = getAC();
     try { await ac.resume(); } catch (_) {}
-    say("Création de la voix off…");
-    const voice = trimVoice(ac, await ttsBuf(text, $("dlang").value, ac, () => say("Quota voix, patiente…")));
+    const { voice, cues } = await dubVoice(ac, text, $("dlang").value, say);
     // La durée finale suit la voix ; la vidéo boucle si nécessaire.
     const stopAfterSpeech = $("dend").checked;
     const targetDuration = stopAfterSpeech ? voice.duration + 0.4 : Math.max(d, voice.duration + 0.4);
@@ -2151,7 +2190,6 @@ $("dgo").onclick = async () => {
     const c = $("dcv"), x = c.getContext("2d");
     c.width = Math.floor(v.videoWidth * k / 16) * 16; c.height = Math.floor(v.videoHeight * k / 16) * 16;
     c.style.display = "block";
-    const cues = dubCues(text, voice.duration);
     let start = 0, frame = null;
     v.pause(); v.currentTime = 0;
     const drawAt = async (t, i) => {
