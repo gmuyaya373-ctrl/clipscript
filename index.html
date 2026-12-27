@@ -943,8 +943,8 @@ function draw() {
   const v = V.el;
   if (v && v.videoWidth) {
     const vw = v.videoWidth, vh = v.videoHeight, big = Math.max(W / vw, H / vh), fit = Math.min(W / vw, H / vh);
-    if (ST.fit === "fill") cx.drawImage(v, (W-vw*big)/2, (H-vh*big)/2, vw*big, vh*big);
-    else { try { cx.filter = "blur(28px)"; } catch(e) {} cx.drawImage(v,(W-vw*big)/2,(H-vh*big)/2,vw*big,vh*big); cx.filter="none"; cx.drawImage(v,(W-vw*fit)/2,(H-vh*fit)/2,vw*fit,vh*fit); }
+    if (ST.fit === "fill") cx.drawImage(v, (W-vw*big)/2-2, (H-vh*big)/2-2, vw*big+4, vh*big+4);
+    else { try { cx.filter = "blur(28px)"; } catch(e) {} cx.drawImage(v,(W-vw*big)/2-2,(H-vh*big)/2-2,vw*big+4,vh*big+4); cx.filter="none"; cx.drawImage(v,(W-vw*fit)/2-2,(H-vh*fit)/2-2,vw*fit+4,vh*fit+4); }
   }
   const t = $("vtext").value.trim();
   if (t) { const fs=Math.round(W*.06); cx.font="700 "+fs+"px system-ui,sans-serif"; cx.textAlign="center"; cx.textBaseline="top"; const L=wrapText(t,W*.84), h=L.length*fs*1.25+fs*.8, y=H*.07; cx.fillStyle="rgba(0,0,0,.55)"; cx.fillRect(W*.04,y,W*.92,h); cx.fillStyle="#fff"; L.forEach((l,i)=>cx.fillText(l,W/2,y+fs*.4+i*fs*1.25)); }
@@ -1670,7 +1670,7 @@ async function drawMediaCover(c, media, W, H, sceneTime) {
   c.fillStyle = "#000";
   c.fillRect(0, 0, W, H);
   try {
-    c.drawImage(source, (W - drawW) / 2, (H - drawH) / 2, drawW, drawH);
+    c.drawImage(source, (W - drawW) / 2 - 2, (H - drawH) / 2 - 2, drawW + 4, drawH + 4);
     c.fillStyle = "rgba(0,0,0,0.22)";
     c.fillRect(0, 0, W, H);
     return true;
@@ -1682,6 +1682,8 @@ async function drawMediaCover(c, media, W, H, sceneTime) {
 async function drawSlide(c, W, H, sc, i, p, n, md, sceneTime = 0) {
   const m = Math.min(W, H);
   let videoDrawn = false;
+  c.fillStyle = "#000000";
+  c.fillRect(0, 0, W, H);
   if (md && (md.type === "video" || md.kind === "vid" || (md.el && md.el instanceof HTMLVideoElement))) {
     videoDrawn = await drawMediaCover(c, md, W, H, sceneTime);
   } else if (md && md.el && md.el.complete && md.el.naturalWidth > 0) {
@@ -1692,7 +1694,7 @@ async function drawSlide(c, W, H, sc, i, p, n, md, sceneTime = 0) {
     const dir = i % 2 === 0 ? 1 : -1, horiz = i % 4 < 2, mv = 2 * e - 1;
     const ox = (W - drawW) / 2 + (horiz ? dir * ((drawW - W) / 2) * 0.5 * mv : 0);
     const oy = (H - drawH) / 2 + (horiz ? 0 : dir * ((drawH - H) / 2) * 0.5 * mv);
-    c.drawImage(el, ox, oy, drawW, drawH);
+    c.drawImage(el, ox - 2, oy - 2, drawW + 4, drawH + 4);
     c.fillStyle = "rgba(0,0,0,0.40)";
     c.fillRect(0, 0, W, H);
   }
@@ -2201,7 +2203,7 @@ $("dgo").onclick = async () => {
       if (!frame) throw videoError();
       const z = Math.min(c.width / frame.width, c.height / frame.height);
       x.fillStyle = "#000"; x.fillRect(0, 0, c.width, c.height);
-      x.drawImage(frame, (c.width - frame.width * z) / 2, (c.height - frame.height * z) / 2, frame.width * z, frame.height * z);
+      x.drawImage(frame, (c.width - frame.width * z) / 2 - 2, (c.height - frame.height * z) / 2 - 2, frame.width * z + 4, frame.height * z + 4);
       const cue = cues.find((q) => t < q.end) || cues[cues.length - 1];
       const fs = Math.round(Math.min(c.width, c.height) * 0.065);
       x.font = "700 " + fs + "px system-ui,sans-serif"; x.textAlign = "center"; x.textBaseline = "middle";
