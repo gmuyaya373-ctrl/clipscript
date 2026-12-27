@@ -476,7 +476,18 @@ const $ = (i) => document.getElementById(i);
 const ST = { plat: "tiktok", dur: 45, cur: null };
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
+  set(k, v) {
+    try { localStorage.setItem(k, JSON.stringify(v)); }
+    catch (e) {
+      try {
+        let h = k === "hist" ? v : JSON.parse(localStorage.getItem("hist") || "[]");
+        while (h.length) {
+          h = h.slice(0, Math.floor(h.length / 2));
+          try { localStorage.setItem("hist", JSON.stringify(h)); if (k !== "hist") localStorage.setItem(k, JSON.stringify(v)); return; } catch (_) {}
+        }
+      } catch (_) {}
+    }
+  },
 };
 const ICONS = {
   create: '<path d="M12 5v14M5 12h14"/>',
@@ -908,7 +919,12 @@ $("ago").onclick = async () => {
       const m = document.createElement("div"); m.className = "meta"; m.style.textAlign = "left"; m.textContent = d[k].length + " / " + max + " caractères";
       const b = document.createElement("button"); b.className = "ghost"; b.textContent = "Copier";
       b.onclick = async () => { try { await navigator.clipboard.writeText(d[k]); b.textContent = "Copié"; } catch (e) { b.textContent = "Copie impossible"; } setTimeout(() => (b.textContent = "Copier"), 1800); };
-      c.append(t, p, m, b); box.appendChild(c);
+      c.append(t, p, m, b);
+      [["Vers Créer", () => { $("c-mode").children[1].click(); $("custom-script").value = d[k].slice(0, 1800); go("create"); }],
+       ["Vers Doublage", () => { $("dtext").value = d[k]; go("dub"); dubCount(); }]].forEach(([label, run]) => {
+        const nb = document.createElement("button"); nb.type = "button"; nb.className = "ghost"; nb.textContent = label; nb.onclick = run; c.appendChild(nb);
+      });
+      box.appendChild(c);
     });
     spend(COST.adapt);
     box.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -918,11 +934,11 @@ $("ago").onclick = async () => {
 
 ST.fmt = "tiktok"; ST.sf = "tiktok"; ST.fit = "blur";
 const PRESETS = [["tiktok", "TikTok"], ["reels", "Reels"], ["shorts", "Shorts"], ["yt", "YouTube 16:9"], ["igpost", "Insta 4:5"], ["x", "X 16:9"]];
-const DIMS = { tiktok: [720, 1280], reels: [720, 1280], shorts: [720, 1280], yt: [1280, 720], igpost: [720, 900], x: [1280, 720] };
+const DIMS = { tiktok: [720, 1280], reels: [720, 1280], shorts: [720, 1280], yt: [1280, 720], igpost: [720, 896], x: [1280, 720] };
 chips("c-fmt", PRESETS, "fmt");
 chips("c-fit", [["blur", "Entière, fond flou"], ["fill", "Remplir l’écran"]], "fit");
 const V = { el: null, url: null, ac: null, dst: null, raf: 0, exporting: false, wasPlaying: false };
-const cv = $("cv"), cx = cv.getContext("2d");
+const cv = $("cv"), cx = cv.getContext("2d", { alpha: false });
 function wrapText(t, maxW) {
   const L = []; let l = "";
   t.split(" ").forEach((x) => { const n = l ? l + " " + x : x; if (cx.measureText(n).width > maxW && l) { L.push(l); l = x; } else l = n; });
@@ -939,7 +955,7 @@ function updatePlayer() {
 function draw() {
   const [W, H] = DIMS[ST.fmt] || DIMS.tiktok;
   if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
-  cx.fillStyle = "#000"; cx.fillRect(0, 0, W, H);
+  cx.globalCompositeOperation = "source-over"; cx.fillStyle = "#0b0f14"; cx.fillRect(0, 0, W, H);
   const v = V.el;
   if (v && v.videoWidth) {
     const vw = v.videoWidth, vh = v.videoHeight, big = Math.max(W / vw, H / vh), fit = Math.min(W / vw, H / vh);
@@ -1524,6 +1540,8 @@ async function loadImgs(r) {
     }
   };
   await Promise.all([worker(), worker(), worker()]);
+  const spare = out.filter((m) => m && m.kind === "img");
+  if (spare.length) r.scenes.forEach((sc, i) => { if (!out[i] && !sc.customLocal) out[i] = spare[i % spare.length]; });
   return out;
 }
 function pcmToBuffer(b64, rate, ac) {
@@ -1566,7 +1584,10 @@ async function getAudio(r, onProg) {
   if (onProg) onProg(0, r.scenes.length, false);
   for (let i = 0; i < r.scenes.length; i++) {
     const t = r.scenes[i].voice || r.scenes[i].screen;
-    out.push(await ttsBuf(t, lang, ac, () => onProg && onProg(i, r.scenes.length, true)));
+    const wait = () => onProg && onProg(i, r.scenes.length, true);
+    out.push(t.length > 180 && dubWords(t).length
+      ? (await dubVoice(ac, t, lang, (m) => { if (m.startsWith("Quota")) wait(); })).voice
+      : await ttsBuf(t, lang, ac, wait));
     if (onProg) onProg(i + 1, r.scenes.length, false);
   }
   AUD.set(r, out);
@@ -1667,7 +1688,7 @@ async function drawMediaCover(c, media, W, H, sceneTime) {
   // Contain : aucune coupe ni zoom, vidéo entière centrée sur fond noir.
   const scale = Math.min(W / srcW, H / srcH);
   const drawW = srcW * scale, drawH = srcH * scale;
-  c.fillStyle = "#000";
+  c.fillStyle = "#0b0f14";
   c.fillRect(0, 0, W, H);
   try {
     c.drawImage(source, (W - drawW) / 2 - 2, (H - drawH) / 2 - 2, drawW + 4, drawH + 4);
@@ -1682,7 +1703,8 @@ async function drawMediaCover(c, media, W, H, sceneTime) {
 async function drawSlide(c, W, H, sc, i, p, n, md, sceneTime = 0) {
   const m = Math.min(W, H);
   let videoDrawn = false;
-  c.fillStyle = "#000000";
+  c.globalCompositeOperation = "source-over";
+  c.fillStyle = "#0b0f14";
   c.fillRect(0, 0, W, H);
   if (md && (md.type === "video" || md.kind === "vid" || (md.el && md.el instanceof HTMLVideoElement))) {
     videoDrawn = await drawMediaCover(c, md, W, H, sceneTime);
@@ -1708,7 +1730,8 @@ async function drawSlide(c, W, H, sc, i, p, n, md, sceneTime = 0) {
   c.font = "700 " + fs + "px system-ui,sans-serif"; c.textAlign = "center"; c.textBaseline = "middle";
   c.fillStyle = i === 0 ? "#B6F24A" : "#fff"; c.shadowColor = "rgba(0,0,0,0.6)"; c.shadowBlur = m * 0.02;
   const L = wrapT(c, sc.screen, W * 0.8);
-  L.forEach((l, k) => c.fillText(l, 0, (k - (L.length - 1) / 2) * fs * 1.2));
+  c.lineJoin = "round"; c.lineWidth = m * 0.012; c.strokeStyle = "#000";
+  L.forEach((l, k) => { const ly = (k - (L.length - 1) / 2) * fs * 1.2; c.strokeText(l, 0, ly); c.fillText(l, 0, ly); });
   c.restore();
   c.fillStyle = "#B6F24A"; c.fillRect(0, H - 8, W * ((i + p) / n), 8);
 }
@@ -1746,7 +1769,7 @@ async function makeVideo(r) {
   if (!r || !r.scenes) return;
   const need = COST.vid - COST.script;
   if (!requireCredits(need, $("serr"), "Il te faut " + need + " crédits supplémentaires pour créer la vidéo.")) return;
-  const c = $("sv"), x = c.getContext("2d"), dim = DIMS[ST.sf] || DIMS.tiktok, W = dim[0], H = dim[1];
+  const c = $("sv"), x = c.getContext("2d", { alpha: false }), dim = DIMS[ST.sf] || DIMS.tiktok, W = dim[0], H = dim[1];
   c.width = W; c.height = H; c.style.display = "block"; c.scrollIntoView({ behavior: "smooth", block: "center" });
   $("serr").textContent = ""; $("sout").style.display = "none"; $("sdl").style.display = "none"; $("snote").textContent = "";
   if (!window.VideoEncoder || !window.Mp4Muxer) { $("serr").textContent = "L’export MP4 nécessite une version récente de Chrome avec WebCodecs."; return; }
@@ -2173,6 +2196,8 @@ $("dgo").onclick = async () => {
       catch (_) { throw new Error("Musique illisible : choisis un autre MP3 ou retire-le. Aucun crédit retiré."); }
       ms.loop = true;
       gain.gain.value = Number($("dvol").value) / 100;
+      gain.gain.setValueAtTime(gain.gain.value, Math.max(0, targetDuration - 1.5));
+      gain.gain.linearRampToValueAtTime(0, targetDuration);
       ms.connect(gain); gain.connect(off.destination); ms.start(0);
     }
     const mix = await off.startRendering();
@@ -2189,7 +2214,7 @@ $("dgo").onclick = async () => {
     if (!first) throw new Error("Ton navigateur ouvre le fichier mais n’en tire aucune image. Aucun crédit retiré.");
     // Taille d'origine conservée (réduite si besoin), sans recadrage.
     const k = Math.min(1, 1280 / Math.max(v.videoWidth, v.videoHeight), Math.sqrt(921600 / (v.videoWidth * v.videoHeight)));
-    const c = $("dcv"), x = c.getContext("2d");
+    const c = $("dcv"), x = c.getContext("2d", { alpha: false });
     c.width = Math.floor(v.videoWidth * k / 16) * 16; c.height = Math.floor(v.videoHeight * k / 16) * 16;
     c.style.display = "block";
     let start = 0, frame = null;
@@ -2202,14 +2227,15 @@ $("dgo").onclick = async () => {
       if (loops || t < d - 0.15 || !frame) frame = await playedFrame(v, t, 0.25); else v.pause();
       if (!frame) throw videoError();
       const z = Math.min(c.width / frame.width, c.height / frame.height);
-      x.fillStyle = "#000"; x.fillRect(0, 0, c.width, c.height);
+      x.globalCompositeOperation = "source-over"; x.fillStyle = "#0b0f14"; x.fillRect(0, 0, c.width, c.height);
       x.drawImage(frame, (c.width - frame.width * z) / 2 - 2, (c.height - frame.height * z) / 2 - 2, frame.width * z + 4, frame.height * z + 4);
       const cue = cues.find((q) => t < q.end) || cues[cues.length - 1];
       const fs = Math.round(Math.min(c.width, c.height) * 0.065);
       x.font = "700 " + fs + "px system-ui,sans-serif"; x.textAlign = "center"; x.textBaseline = "middle";
-      x.lineJoin = "round"; x.lineWidth = fs * 0.2; x.strokeStyle = "#000"; x.fillStyle = "#fff";
+      x.shadowColor = "rgba(0,0,0,0.7)"; x.shadowBlur = fs * 0.25; x.lineJoin = "round"; x.lineWidth = fs * 0.2; x.strokeStyle = "#000"; x.fillStyle = "#fff";
       const lines = wrapT(x, cue.text, c.width * 0.86);
       lines.forEach((l, n) => { const py = c.height * 0.8 + (n - (lines.length - 1) / 2) * fs * 1.25; x.strokeText(l, c.width / 2, py); x.fillText(l, c.width / 2, py); });
+      x.shadowBlur = 0;
       say("Création de la vidéo : " + Math.round(t) + " / " + Math.round(targetDuration) + " s. Ne quitte pas cet écran.");
     };
     const res = await encodeMp4(c, mix, targetDuration, drawAt);
