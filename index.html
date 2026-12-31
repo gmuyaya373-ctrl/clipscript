@@ -85,6 +85,7 @@ nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;st
   <button id="creditBadge" type="button" aria-label="Recharger mes crédits">⚡ <span id="badgeCount">15</span> crédits • + Recharger</button>
 
 <section class="screen on" id="s-create">
+  <button type="button" id="probar" class="ghost" style="width:100%;margin-bottom:10px"></button>
   <h1>Crée ta vidéo</h1>
   <p class="sub">Un titre ou un produit, et tu reçois le script, la vidéo et la légende.</p>
   <div class="chips" id="c-mode" style="margin-bottom:14px"></div>
@@ -115,6 +116,8 @@ nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;st
     <div class="chips" id="c-plat"></div>
     <label>Durée</label>
     <div class="chips" id="c-dur"></div>
+    <label>Style de voix</label><select class="voice"><option value="1">Claire (gratuit)</option><option value="0.88">Grave (PRO)</option><option value="1.07">Énergique (PRO)</option><option value="0.94">Narrateur (PRO)</option></select>
+    <label style="display:flex;gap:8px;align-items:center"><input id="manga" type="checkbox" style="width:auto"> ⚔️ Effet Combat Manga (PRO)</label>
     <label for="tone">Ton</label>
     <select id="tone">
       <option value="direct">Direct et énergique</option>
@@ -181,6 +184,7 @@ nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;st
 </section>
 
 <section class="screen" id="s-dub">
+  <!-- Doublage -->
   <h1>Doublage / Voix off</h1>
   <p class="sub">Pose une voix off IA, des sous-titres et une musique sur ta vidéo. Le son d’origine est remplacé. Solde : <span id="dleft"></span></p>
   <div class="card">
@@ -197,6 +201,7 @@ nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;st
     <p id="dcount"></p>
     <label for="dlang">3. Voix off</label>
     <select id="dlang"><option value="fr">Français</option><option value="en">Anglais</option></select>
+    <label>Style de voix</label><select class="voice"><option value="1">Claire (gratuit)</option><option value="0.88">Grave (PRO)</option><option value="1.07">Énergique (PRO)</option><option value="0.94">Narrateur (PRO)</option></select>
     <label for="dmusic">Musique de fond MP3 (facultatif)</label>
     <input id="dmusic" type="file" accept="audio/*">
     <label for="dvol">Volume de la musique : <span id="dvolv">15</span> %</label>
@@ -377,98 +382,7 @@ const PACK_LINKS = {
   pack500: "https://mzgcaaib.mychariow.shop/prd_y62qs1vo"
 };
 const FREE_START = 15;       // crédits offerts aux nouveaux utilisateurs
-const RECHARGE_CODES = {
-  "CS50-PN45": 50,
-  "CS50-HC86": 50,
-  "CS50-7QEE": 50,
-  "CS50-9E3M": 50,
-  "CS50-DX54": 50,
-  "CS50-6A9B": 50,
-  "CS50-KVWY": 50,
-  "CS50-5ULX": 50,
-  "CS50-8GXQ": 50,
-  "CS50-C8L5": 50,
-  "CS50-UJW3": 50,
-  "CS50-XN77": 50,
-  "CS50-8LNS": 50,
-  "CS50-MLXL": 50,
-  "CS50-96F7": 50,
-  "CS50-2ZSN": 50,
-  "CS50-N7A8": 50,
-  "CS50-ZGL7": 50,
-  "CS50-CD53": 50,
-  "CS50-7E3B": 50,
-  "CS50-52VN": 50,
-  "CS50-7KB4": 50,
-  "CS50-KMPK": 50,
-  "CS50-2SUY": 50,
-  "CS50-BGKZ": 50,
-  "CS50-QGTM": 50,
-  "CS50-D9QA": 50,
-  "CS50-HMVL": 50,
-  "CS50-6QVJ": 50,
-  "CS50-9VUJ": 50,
-  "CS150-WK3X": 150,
-  "CS150-TJC7": 150,
-  "CS150-UHLB": 150,
-  "CS150-LXSQ": 150,
-  "CS150-TYR4": 150,
-  "CS150-F25Q": 150,
-  "CS150-JSLV": 150,
-  "CS150-KSUK": 150,
-  "CS150-Y2JM": 150,
-  "CS150-E2C8": 150,
-  "CS150-8J92": 150,
-  "CS150-2THJ": 150,
-  "CS150-TEXG": 150,
-  "CS150-YVRY": 150,
-  "CS150-DL57": 150,
-  "CS150-2V22": 150,
-  "CS150-9WVB": 150,
-  "CS150-QBVP": 150,
-  "CS150-UFVX": 150,
-  "CS150-8NL7": 150,
-  "CS150-XZQN": 150,
-  "CS150-8Q6C": 150,
-  "CS150-WADT": 150,
-  "CS150-ZTES": 150,
-  "CS150-ZR6V": 150,
-  "CS150-H5UA": 150,
-  "CS150-LDVA": 150,
-  "CS150-RQK8": 150,
-  "CS150-X8JU": 150,
-  "CS150-7SY6": 150,
-  "CS500-AB9G": 500,
-  "CS500-77MP": 500,
-  "CS500-QJRU": 500,
-  "CS500-JAKK": 500,
-  "CS500-6LFA": 500,
-  "CS500-VQZW": 500,
-  "CS500-MMBT": 500,
-  "CS500-ZD79": 500,
-  "CS500-TY2S": 500,
-  "CS500-HWR2": 500,
-  "CS500-PBPF": 500,
-  "CS500-29DS": 500,
-  "CS500-8WA6": 500,
-  "CS500-PV7L": 500,
-  "CS500-8B6A": 500,
-  "CS500-U5YM": 500,
-  "CS500-KPND": 500,
-  "CS500-TBH5": 500,
-  "CS500-8669": 500,
-  "CS500-5WGV": 500,
-  "CS500-4TGB": 500,
-  "CS500-8Y47": 500,
-  "CS500-W6PW": 500,
-  "CS500-YT5V": 500,
-  "CS500-XK7W": 500,
-  "CS500-D35V": 500,
-  "CS500-QM8T": 500,
-  "CS500-G226": 500,
-  "CS500-ENJX": 500,
-  "CS500-Y2R4": 500
-};
+const RECHARGE_CODES = {}; // les codes sont vérifiés par /api/redeem
 const COST = { script: 1, adapt: 1, vid: 5, fmt: 1, dub: 4 };
 const OFFERS = [];
 // -------------------
@@ -578,21 +492,25 @@ $("buyPack50").href = PACK_LINKS.pack50;
 $("buyPack150").href = PACK_LINKS.pack150;
 $("buyPack500").href = PACK_LINKS.pack500;
 
-$("activateRecharge").onclick = () => {
-  $("rechargeError").textContent = ""; $("rechargeSuccess").textContent = "";
-  const code = $("rechargeCode").value.trim().toUpperCase();
-  if (!code) { $("rechargeError").textContent = "Saisis ton code de recharge."; return; }
-  const amount = RECHARGE_CODES[code];
-  if (!amount) { $("rechargeError").textContent = "Code invalide. Vérifie les caractères saisis."; return; }
-  const used = store.get("cs_used_codes", []);
-  if (used.includes(code)) { $("rechargeError").textContent = "Ce code a déjà été utilisé sur cet appareil."; return; }
-  used.push(code);
-  store.set("cs_used_codes", used);
-  addCr(amount);
-  csTrack("code", amount);
-  $("rechargeCode").value = "";
-  $("rechargeSuccess").textContent = "+" + amount + " crédits ajoutés à votre compte !";
-  refreshOwnerCodes();
+$("activateRecharge").onclick = async () => {
+  const err = $("rechargeError"), ok = $("rechargeSuccess"), btn = $("activateRecharge");
+  err.textContent = ""; ok.textContent = "";
+  const code = $("rechargeCode").value.trim().toUpperCase(), used = store.get("cs_used_codes", []);
+  if (!code) { err.textContent = "Saisis ton code de recharge."; return; }
+  if (used.includes(code)) { err.textContent = "Ce code a déjà été utilisé sur cet appareil."; return; }
+  btn.disabled = true;
+  try {
+    let id = store.get("cs_uid", null);
+    if (!id) { id = crypto.randomUUID(); store.set("cs_uid", id); }
+    const r = await fetch("/api/redeem", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, code }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || !d.amount) throw new Error(d.error || "Service indisponible. Réessaie.");
+    used.push(code); store.set("cs_used_codes", used); store.set("cs_pro", true);
+    addCr(d.amount); proBadge();
+    $("rechargeCode").value = "";
+    ok.textContent = "+" + d.amount + " crédits. Mode PRO ⚡ activé !";
+  } catch (e) { err.textContent = e.message; }
+  btn.disabled = false;
 };
 
 function fullText(r) {
@@ -1556,7 +1474,16 @@ async function decodeFileAudio(b64, ac) {
   for (let j = 0; j < bin.length; j++) u8[j] = bin.charCodeAt(j);
   return await new Promise((res, rej) => { const pr = ac.decodeAudioData(ab, res, rej); if (pr && pr.then) pr.then(res, rej); });
 }
+// Style de voix : hauteur et rythme modifiés sur la voix TTS.
+let VOICE = 1;
 async function ttsBuf(text, lang, ac, onWait) {
+  const b = await rawTts(text, lang, ac, onWait);
+  if (VOICE === 1) return b;
+  const out = ac.createBuffer(1, b.length, Math.round(b.sampleRate * VOICE));
+  out.getChannelData(0).set(b.getChannelData(0));
+  return out;
+}
+async function rawTts(text, lang, ac, onWait) {
   const ck = lang + "|" + text;
   if (TTSC[ck]) return TTSC[ck];
   let last = "erreur";
@@ -1861,6 +1788,7 @@ async function makeVideo(r) {
         Math.min(1, localSceneTime / durs[i]), n,
         active, mediaTime
       );
+      if ($("manga").checked && isPro()) fxManga(x, W, H, tt, localSceneTime);
       $("sprog").textContent = "Création de la vidéo : " + Math.round(tt) + " / " + Math.round(total) + " s. Ne quitte pas cet écran.";
     };
 
@@ -2264,6 +2192,40 @@ function csTrack(type, n, kind) {
   } catch (_) {}
 }
 try { if (!sessionStorage.getItem("cs_s")) { sessionStorage.setItem("cs_s", "1"); csTrack("login"); } } catch (_) {}
+
+// ---- Mode PRO ----
+function isPro() { return owner() || store.get("cs_pro", false) === true; }
+function proBadge() { $("probar").textContent = isPro() ? "Statut : PRO ⚡" : "Mode Découverte · 🔒 Passer en PRO"; }
+function proOffer() { openRecharge(); $("rechargeError").textContent = "🔒 Fonction PRO : active un pack pour débloquer les voix et le Combat Manga."; }
+$("probar").onclick = () => { if (!isPro()) openRecharge(); };
+document.querySelectorAll("select.voice").forEach((sel) => { sel.onchange = () => {
+  if (sel.value !== "1" && !isPro()) { sel.value = "1"; proOffer(); }
+  VOICE = Number(sel.value);
+  document.querySelectorAll("select.voice").forEach((o) => { o.value = sel.value; });
+}; });
+$("manga").onchange = () => { if ($("manga").checked && !isPro()) { $("manga").checked = false; proOffer(); } };
+proBadge();
+// Impact au début de chaque scène, traits de vitesse et braises.
+function fxManga(x, W, H, t, local) {
+  const hit = Math.max(0, 1 - local / 0.35);
+  if (hit > 0) {
+    const z = 1 + 0.08 * hit, dx = Math.sin(t * 90) * W * 0.02 * hit, dy = Math.cos(t * 77) * W * 0.02 * hit;
+    x.drawImage(x.canvas, (W - W * z) / 2 + dx, (H - H * z) / 2 + dy, W * z, H * z);
+    x.fillStyle = "rgba(150,0,20," + 0.45 * hit + ")"; x.fillRect(0, 0, W, H);
+  }
+  x.save();
+  x.strokeStyle = "rgba(255,255,255," + (0.12 + 0.35 * hit) + ")"; x.lineWidth = 2;
+  for (let k = 0; k < 36; k++) {
+    const a = k * 2.399 + Math.floor(t * 12) * 0.7, c = Math.cos(a), s = Math.sin(a);
+    x.beginPath(); x.moveTo(W / 2 + c * W * 0.62, H / 2 + s * H * 0.48); x.lineTo(W / 2 + c * W, H / 2 + s * H * 0.75); x.stroke();
+  }
+  for (let k = 0; k < 40; k++) {
+    const y = H - ((t * (60 + (k % 7) * 25) + k * 137) % H);
+    x.fillStyle = k % 3 ? "#ff6a2a" : "#ffd166";
+    x.fillRect((k * 89 + Math.sin(t + k) * 30 + W) % W, y, 2 + (k % 3), 2 + (k % 3));
+  }
+  x.restore();
+}
 </script>
 </body>
 </html>
