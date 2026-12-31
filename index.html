@@ -78,13 +78,14 @@ nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;st
 #ownCodesBox{display:none;white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow:auto;background:var(--bg);border:1px solid var(--line);padding:10px;border-radius:10px;margin-top:8px;font-size:.78rem;text-align:left}
 @media(min-width:440px){.pack-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.pack-card{padding:12px 8px}.pack-credits{font-size:1.25rem}.pack-buy{font-size:.82rem}}
 
+.stabs,.hgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}.stabs button,.hgrid button{padding:14px 8px;border-radius:14px;border:1px solid #2a3441;background:#141b24;color:#e8eef5;font:inherit}.opt{display:flex;gap:8px;align-items:center}.opt input{width:auto}
 </style>
 </head>
 <body>
 <div id="app">
   <button id="creditBadge" type="button" aria-label="Recharger mes crédits">⚡ <span id="badgeCount">15</span> crédits • + Recharger</button>
 
-<section class="screen on" id="s-create">
+<section class="screen on" id="s-create"><div class="stabs"><button data-go="create">Script & Voix</button><button data-go="dub">Doublage / Monteur IA</button></div>
   <button type="button" id="probar" class="ghost" style="width:100%;margin-bottom:10px"></button>
   <h1>Crée ta vidéo</h1>
   <p class="sub">Un titre ou un produit, et tu reçois le script, la vidéo et la légende.</p>
@@ -116,8 +117,9 @@ nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;st
     <div class="chips" id="c-plat"></div>
     <label>Durée</label>
     <div class="chips" id="c-dur"></div>
-    <label>Style de voix</label><select class="voice"><option value="1">Claire (gratuit)</option><option value="0.88">Grave (PRO)</option><option value="1.07">Énergique (PRO)</option><option value="0.94">Narrateur (PRO)</option></select>
+    <label>Style de voix</label><select class="voice"><option value="claire">Claire (gratuit)</option><option value="grave">Grave (PRO)</option><option value="energie">Énergique (PRO)</option><option value="recit">Narrateur (PRO)</option></select>
     <label style="display:flex;gap:8px;align-items:center"><input id="manga" type="checkbox" style="width:auto"> ⚔️ Effet Combat Manga (PRO)</label>
+    <label>Personnage animé (PRO)</label><select id="avatar"><option value="">Aucun</option><option value="#2b3a55">Mentor costard</option><option value="#5b0f1c">Guerrier sombre</option><option value="#6a3df0">Créateur moderne</option><option value="#e8711a">Coach motivant</option></select>
     <label for="tone">Ton</label>
     <select id="tone">
       <option value="direct">Direct et énergique</option>
@@ -183,7 +185,13 @@ nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;st
   </div>
 </section>
 
-<section class="screen" id="s-dub">
+<section class="screen" id="s-home"><h1>ClipScript Prime</h1><p class="sub"><span id="hleft"></span> · <b id="hstat"></b></p>
+  <div class="hgrid"><button data-go="create">🎬 Script & Voix IA</button><button data-go="create" data-fx="manga">⚔️ Combat Manga <small>PRO</small></button><button data-go="create" data-fx="avatar">🧍 Personnage <small>PRO</small></button><button data-go="dub" data-fx="montage">✨ Monteur IA <small>PRO</small></button>
+  <button data-go="adapt">📝 Adapter un texte</button><button data-go="video">🎞️ Format vidéo</button><button data-go="hist">🕘 Historique</button><button data-go="set">⚙️ Réglages</button></div></section>
+<section class="screen" id="s-aff"><h1>Affiliation <small>PRO</small></h1>
+  <div class="card"><label>Ton lien d’affiliation</label><input id="alink" placeholder="https://…"><button class="ghost" id="apromo">🚀 Préparer une promo ClipScript</button></div>
+  <div class="card"><label>Nom du produit</label><input id="aprod" maxlength="100"><label>Bénéfice principal</label><input id="aben" maxlength="150"><button class="ghost" id="asell">🛍️ Préparer la pub produit</button><p id="amsg"></p></div></section>
+<section class="screen" id="s-dub"><div class="stabs"><button data-go="create">Script & Voix</button><button data-go="dub">Doublage / Monteur IA</button></div>
   <!-- Doublage -->
   <h1>Doublage / Voix off</h1>
   <p class="sub">Pose une voix off IA, des sous-titres et une musique sur ta vidéo. Le son d’origine est remplacé. Solde : <span id="dleft"></span></p>
@@ -201,7 +209,9 @@ nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;st
     <p id="dcount"></p>
     <label for="dlang">3. Voix off</label>
     <select id="dlang"><option value="fr">Français</option><option value="en">Anglais</option></select>
-    <label>Style de voix</label><select class="voice"><option value="1">Claire (gratuit)</option><option value="0.88">Grave (PRO)</option><option value="1.07">Énergique (PRO)</option><option value="0.94">Narrateur (PRO)</option></select>
+    <label>Style de voix</label><select class="voice"><option value="claire">Claire (gratuit)</option><option value="grave">Grave (PRO)</option><option value="energie">Énergique (PRO)</option><option value="recit">Narrateur (PRO)</option></select>
+    <label class="opt"><input id="montage" type="checkbox"> ✨ Montage IA (PRO) : décris la vidéo dans « Idée rapide »</label>
+    <label class="opt"><input id="keep" type="checkbox"> Garder le son d’origine (sans voix off)</label>
     <label for="dmusic">Musique de fond MP3 (facultatif)</label>
     <input id="dmusic" type="file" accept="audio/*">
     <label for="dvol">Volume de la musique : <span id="dvolv">15</span> %</label>
@@ -412,8 +422,9 @@ const ICONS = {
   set: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
 };
 ICONS.dub = '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>';
-const TABS = [["create", "Créer"], ["dub", "Doublage"], ["adapt", "Adapter"], ["video", "Vidéo"], ["hist", "Historique"], ["cred", "Crédits"], ["set", "Réglages"]];
-const SCR = { create: "s-create", dub: "s-dub", adapt: "s-adapt", video: "s-video", hist: "s-hist", cred: "s-cred", set: "s-set" };
+ICONS.home = '<path d="M3 11l9-8 9 8v10H3z"/>'; ICONS.aff = '<path d="M4 20l6-6 4 4 6-9"/>';
+const TABS = [["home", "Accueil"], ["create", "Studio"], ["aff", "Affiliation"], ["cred", "Boutique"]];
+const SCR = { home: "s-home", aff: "s-aff", create: "s-create", dub: "s-dub", adapt: "s-adapt", video: "s-video", hist: "s-hist", cred: "s-cred", set: "s-set" };
 
 TABS.forEach(([k, label]) => {
   const b = document.createElement("button");
@@ -1474,23 +1485,15 @@ async function decodeFileAudio(b64, ac) {
   for (let j = 0; j < bin.length; j++) u8[j] = bin.charCodeAt(j);
   return await new Promise((res, rej) => { const pr = ac.decodeAudioData(ab, res, rej); if (pr && pr.then) pr.then(res, rej); });
 }
-// Style de voix : hauteur et rythme modifiés sur la voix TTS.
-let VOICE = 1;
+let VOICE = "claire";
 async function ttsBuf(text, lang, ac, onWait) {
-  const b = await rawTts(text, lang, ac, onWait);
-  if (VOICE === 1) return b;
-  const out = ac.createBuffer(1, b.length, Math.round(b.sampleRate * VOICE));
-  out.getChannelData(0).set(b.getChannelData(0));
-  return out;
-}
-async function rawTts(text, lang, ac, onWait) {
-  const ck = lang + "|" + text;
+  const ck = VOICE + "|" + lang + "|" + text;
   if (TTSC[ck]) return TTSC[ck];
   let last = "erreur";
   for (let k = 0; k < 4; k++) {
     let resp, d = null;
     try {
-      resp = await fetch("/api/tts", { method: "POST", headers: hdr(), body: JSON.stringify({ text, lang }) });
+      resp = await fetch("/api/tts", { method: "POST", headers: hdr(), body: JSON.stringify({ text, lang, voice: VOICE }) });
       d = await resp.json().catch(() => null);
     } catch (e) { last = "réseau"; await sleep(2000); continue; }
     if (resp.ok && d && (d.pcm || d.audio)) {
@@ -1789,6 +1792,7 @@ async function makeVideo(r) {
         active, mediaTime
       );
       if ($("manga").checked && isPro()) fxManga(x, W, H, tt, localSceneTime);
+      if ($("avatar").value && isPro()) drawAvatar(x, W, H, tt, $("avatar").value, level(bufs && bufs[i], localSceneTime));
       $("sprog").textContent = "Création de la vidéo : " + Math.round(tt) + " / " + Math.round(total) + " s. Ne quitte pas cet écran.";
     };
 
@@ -2102,7 +2106,8 @@ $("dgo").onclick = async () => {
   const v = DUB.el, text = $("dtext").value.trim(), say = (t) => { $("dprog").textContent = t; };
   if (!v) return say("Importe d’abord une vidéo.");
   if (v.duration > 180) return say("La vidéo doit durer 3 minutes maximum.");
-  if (dubWords(text).length < 2) return say($("didea").value.trim() && !text ? "La zone « Écris les paroles » est vide : appuie sur « ✨ Écrire le script » ou tape ton texte." : "Écris au moins 2 mots dans « Écris les paroles ».");
+  const montage = $("montage").checked && isPro(), keep = $("keep").checked;
+  if (!keep && dubWords(text).length < 2) return say($("didea").value.trim() && !text ? "La zone « Écris les paroles » est vide : appuie sur « ✨ Écrire le script » ou tape ton texte." : "Écris au moins 2 mots dans « Écris les paroles ».");
   if (DUB.busy || !requireCredits(COST.dub, $("dprog"), "Il te faut " + COST.dub + " crédits.")) return;
   DUB.busy = true; $("dgo").disabled = $("dfile").disabled = true;
   $("dout").style.display = $("ddl").style.display = "none"; v.pause(); v.controls = false;
@@ -2111,10 +2116,22 @@ $("dgo").onclick = async () => {
     if (!window.VideoEncoder || !window.AudioEncoder) throw new Error("Utilise une version récente de Chrome.");
     const d = v.duration, ac = getAC();
     try { await ac.resume(); } catch (_) {}
-    const { voice, cues } = await dubVoice(ac, text, $("dlang").value, say);
+    let plan = [];
+    if (montage) {
+      say("Plan de montage…");
+      const r = await fetch("/api/generate", { method: "POST", headers: hdr(), body: JSON.stringify({ mode: "montage", subject: $("didea").value || text, duration: d }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.items) throw new Error(j.error || "Plan de montage indisponible. Aucun crédit retiré.");
+      plan = j.items;
+    }
+    let voice, cues;
+    if (keep) {
+      try { voice = await ac.decodeAudioData(await $("dfile").files[0].arrayBuffer()); } catch (_) { throw new Error("Son d’origine illisible. Décoche l’option."); }
+      cues = [{ text: "", end: d }];
+    } else ({ voice, cues } = await dubVoice(ac, text, $("dlang").value, say));
     // La durée finale suit la voix ; la vidéo boucle si nécessaire.
     const stopAfterSpeech = $("dend").checked;
-    const targetDuration = stopAfterSpeech ? voice.duration + 0.4 : Math.max(d, voice.duration + 0.4);
+    const targetDuration = keep ? d : stopAfterSpeech ? voice.duration + 0.4 : Math.max(d, voice.duration + 0.4);
     const loops = targetDuration > d + 0.1;
     const off = new OfflineAudioContext(2, Math.ceil(targetDuration * 48000), 48000);
     const vs = off.createBufferSource(); vs.buffer = voice; vs.connect(off.destination); vs.start(0);
@@ -2158,6 +2175,7 @@ $("dgo").onclick = async () => {
       const z = Math.min(c.width / frame.width, c.height / frame.height);
       x.globalCompositeOperation = "source-over"; x.fillStyle = "#0b0f14"; x.fillRect(0, 0, c.width, c.height);
       x.drawImage(frame, (c.width - frame.width * z) / 2 - 2, (c.height - frame.height * z) / 2 - 2, frame.width * z + 4, frame.height * z + 4);
+      if (plan.length) montageFx(x, c.width, c.height, t, targetDuration, plan);
       const cue = cues.find((q) => t < q.end) || cues[cues.length - 1];
       const fs = Math.round(Math.min(c.width, c.height) * 0.065);
       x.font = "700 " + fs + "px system-ui,sans-serif"; x.textAlign = "center"; x.textBaseline = "middle";
@@ -2199,8 +2217,8 @@ function proBadge() { $("probar").textContent = isPro() ? "Statut : PRO ⚡" : "
 function proOffer() { openRecharge(); $("rechargeError").textContent = "🔒 Fonction PRO : active un pack pour débloquer les voix et le Combat Manga."; }
 $("probar").onclick = () => { if (!isPro()) openRecharge(); };
 document.querySelectorAll("select.voice").forEach((sel) => { sel.onchange = () => {
-  if (sel.value !== "1" && !isPro()) { sel.value = "1"; proOffer(); }
-  VOICE = Number(sel.value);
+  if (sel.value !== "claire" && !isPro()) { sel.value = "claire"; proOffer(); }
+  VOICE = sel.value;
   document.querySelectorAll("select.voice").forEach((o) => { o.value = sel.value; });
 }; });
 $("manga").onchange = () => { if ($("manga").checked && !isPro()) { $("manga").checked = false; proOffer(); } };
@@ -2226,6 +2244,68 @@ function fxManga(x, W, H, t, local) {
   }
   x.restore();
 }
+
+// ---- Accueil, affiliation, personnage, montage ----
+document.querySelectorAll("[data-go]").forEach((b) => { b.onclick = () => {
+  const fx = b.dataset.fx;
+  if (fx && !isPro()) return proOffer();
+  go(b.dataset.go);
+  if (fx === "manga") $("manga").checked = true;
+  if (fx === "montage") $("montage").checked = true;
+  if (fx === "avatar") { $("avatar").selectedIndex = 1; $("avatar").scrollIntoView(); }
+}; });
+function homeRefresh() { $("hleft").textContent = $("left").textContent; $("hstat").textContent = isPro() ? "PRO ⚡" : "Gratuit"; }
+const baseGo = go; go = (k) => { baseGo(k); homeRefresh(); };
+$("avatar").onchange = () => { if ($("avatar").value && !isPro()) { $("avatar").value = ""; proOffer(); } };
+$("montage").onchange = () => { if ($("montage").checked && !isPro()) { $("montage").checked = false; proOffer(); } };
+function prepareAd(product, notes) {
+  $("c-mode").children[0].click(); $("product").value = product.slice(0, 120); $("notes").value = notes.slice(0, 400); go("create");
+}
+$("apromo").onclick = () => { if (!isPro()) return proOffer(); prepareAd("ClipScript, créer des vidéos courtes sur son téléphone", "Accroche forte, script avec voix IA et sous-titres, export MP4. Finir par : lien en bio " + $("alink").value); };
+$("asell").onclick = () => {
+  if (!isPro()) return proOffer();
+  if (!$("aprod").value.trim()) { $("amsg").textContent = "Indique le nom du produit."; return; }
+  prepareAd($("aprod").value, "Structure : problème, solution, preuve sans rien inventer, appel à l’action. Bénéfice : " + $("aben").value);
+};
+function level(buf, t) {
+  if (!buf) return 0;
+  const x = buf.getChannelData(0), a = Math.floor(t * buf.sampleRate), n = Math.floor(buf.sampleRate / 30);
+  let sum = 0;
+  for (let k = a; k < a + n && k < x.length; k++) sum += x[k] * x[k];
+  return Math.min(1, Math.sqrt(sum / n) * 6);
+}
+function drawAvatar(c, W, H, t, color, mouth) {
+  const u = Math.min(W, H) / 100, cx = W * 0.5, cy = H * 0.52 + Math.sin(t * 2) * u, blink = t % 3.2 < 0.14;
+  const oval = (x, y, rx, ry, fill) => { c.fillStyle = fill; c.beginPath(); c.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); c.fill(); };
+  c.save();
+  c.lineCap = "round"; c.strokeStyle = color; c.lineWidth = 6 * u;
+  [-1, 1].forEach((d) => { c.beginPath(); c.moveTo(cx + d * 14 * u, cy + 17 * u); c.lineTo(cx + d * (24 + mouth * 5) * u, cy + (32 - mouth * (d > 0 ? 16 : 4)) * u); c.stroke(); });
+  oval(cx, cy + 30 * u, 18 * u, 22 * u, color);
+  oval(cx, cy - 2 * u, 14.5 * u, 15.5 * u, "#1b1310");
+  oval(cx, cy, 13 * u, 14 * u, "#b9825a");
+  [-1, 1].forEach((d) => oval(cx + d * 5 * u, cy - 3 * u, 1.8 * u, blink ? 0.3 * u : 2.2 * u, "#111"));
+  oval(cx, cy + 6 * u, 4.5 * u, (0.6 + mouth * 3.5) * u, "#4a1217");
+  c.restore();
+}
+function montageFx(c, W, H, t, total, plan) {
+  const slot = total / plan.length, i = Math.min(plan.length - 1, Math.floor(t / slot)), local = t - i * slot, it = plan[i];
+  const pop = Math.min(1, local / 0.3), z = 1 + (i % 2 ? 0.1 : 0.05) * pop, m = Math.min(W, H);
+  c.save();
+  c.drawImage(c.canvas, (W - W * z) / 2, (H - H * z) / 2, W * z, H * z);
+  c.textAlign = "center"; c.textBaseline = "middle"; c.lineJoin = "round";
+  c.font = "900 " + Math.round(m * 0.11 * (0.6 + 0.4 * pop)) + "px system-ui,sans-serif";
+  c.lineWidth = m * 0.018; c.strokeStyle = "#000"; c.fillStyle = i % 2 ? "#B6F24A" : "#ffd166";
+  const word = String(it.word || "").toUpperCase();
+  c.strokeText(word, W / 2, H * 0.16, W * 0.9); c.fillText(word, W / 2, H * 0.16, W * 0.9);
+  if (local > 0.4) {
+    const w = W * 0.62, x = i % 2 ? W * 0.04 : W - w - W * 0.04, y = H * 0.62;
+    c.fillStyle = "rgba(11,15,20,0.85)"; c.fillRect(x, y, w, m * 0.13);
+    c.fillStyle = "#fff"; c.font = "700 " + Math.round(m * 0.042) + "px system-ui,sans-serif";
+    c.fillText((it.icon || "➡️") + " " + String(it.note || ""), x + w / 2, y + m * 0.065, w * 0.92);
+  }
+  c.restore();
+}
+go("home");
 </script>
 </body>
 </html>
