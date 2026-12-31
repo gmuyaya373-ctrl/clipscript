@@ -1,19 +1,6 @@
-// sw.js — vide les anciens caches et prend le contrôle tout de suite (version clipscript-v5).
-const CACHE = "clipscript-v5";
-
-self.addEventListener("install", () => {
-  self.skipWaiting();
-});
-
-self.addEventListener("activate", (e) => {
-  e.waitUntil(
-    (async () => {
-      const keys = await caches.keys();
-      await Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)));
-      await self.clients.claim();
-    })()
-  );
-});
-
-// Aucune page n'est mise en cache : le téléphone charge toujours la dernière version.
-self.addEventListener("fetch", () => {});
+// Désactive l'ancien Service Worker et vide ses caches.
+self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("activate", (e) => e.waitUntil((async () => {
+  for (const k of await caches.keys()) await caches.delete(k);
+  await self.registration.unregister();
+})()));
