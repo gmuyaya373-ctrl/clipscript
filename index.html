@@ -546,7 +546,7 @@ const owner = () => !!store.get("okey", "");
 const hdr = () => { const o = { "Content-Type": "application/json" }; const k = store.get("okey", ""); if (k) o["x-admin-key"] = k; return o; };
 const bal = () => { if (owner()) return 999; let b = store.get("bal", null); if (b === null) { b = FREE_START; store.set("bal", b); } return b; };
 const addCr = (n) => { store.set("bal", bal() + n); refresh(); };
-const spend = (n) => { if (owner()) return; store.set("bal", Math.max(0, bal() - n)); refresh(); };
+const spend = (n) => { if (owner()) return; store.set("bal", Math.max(0, bal() - n)); refresh(); csTrack("credits", n); };
 function openRecharge() {
   $("rechargeModal").classList.add("open");
   $("rechargeModal").setAttribute("aria-hidden", "false");
@@ -589,6 +589,7 @@ $("activateRecharge").onclick = () => {
   used.push(code);
   store.set("cs_used_codes", used);
   addCr(amount);
+  csTrack("code", amount);
   $("rechargeCode").value = "";
   $("rechargeSuccess").textContent = "+" + amount + " crédits ajoutés à votre compte !";
   refreshOwnerCodes();
@@ -1437,9 +1438,9 @@ $("vgo").onclick=async()=>{
       draw();
       $("vprog").textContent="Export en cours : "+fmtTime(t)+" / "+fmtTime(duration)+" s.";
     },filename);
-    const url=result.url; $("vout").src=url; $("vdl").href=url; $("vdl").download="clipscript-"+ST.fmt+"."+result.ext; $("vres").style.display="block"; $("vprog").textContent="Vidéo exportée avec succès !"; spend(COST.fmt);
+    const url=result.url; $("vout").src=url; $("vdl").href=url; $("vdl").download="clipscript-"+ST.fmt+"."+result.ext; $("vres").style.display="block"; $("vprog").textContent="Vidéo exportée avec succès !"; spend(COST.fmt); csTrack("video_ok", null, "video");
     $("vnote").textContent=result.hasAudio?"MP4 H.264/AAC 48 kHz prêt.":"MP4 H.264 prêt sans piste audio (la piste audio n’était pas compatible).";
-  }catch(e){$("verr").textContent="Export impossible : "+(e.message||"erreur");}
+  }catch(e){csTrack("video_fail", null, "video");$("verr").textContent="Export impossible : "+(e.message||"erreur");}
   finally{v.pause();try{v.currentTime=Math.min(originalTime,v.duration||originalTime);}catch(_){}if(wasPlaying) v.play().catch(()=>{});draw();updatePlayer();V.exporting=false;$("vgo").disabled=false;}
 };
 
@@ -1877,9 +1878,9 @@ async function makeVideo(r) {
     const ext=result.ext, url=result.url;
     $("sout").src = url; $("sout").style.display = "block"; c.style.display = "none";
     $("sdl").href = url; $("sdl").download = "clipscript-" + ST.sf + "." + ext; $("sdl").style.display = "block";
-    $("sprog").textContent = "Vidéo exportée avec succès !"; spend(need);
+    $("sprog").textContent = "Vidéo exportée avec succès !"; spend(need); csTrack("video_ok", null, "creer");
     $("snote").textContent = vnote + (bufs ? "Voix off incluse" + (V.eng ? " (" + V.eng + ")" : "") + ". " : "") + (mb ? "Ta musique est incluse. " : style !== "none" ? "Musique de fond incluse. " : "") + (result.hasAudio ? "MP4 H.264/AAC 48 kHz prêt." : "MP4 H.264 prêt sans piste audio.");
-  } catch (e) { mediaList.forEach((m3) => { if (m3 && m3.kind === "vid") m3.el.pause(); }); $("serr").textContent = "Création impossible : " + (e.message || "erreur"); if (e.video) { $("sprog").textContent = ""; alert(e.message); } }
+  } catch (e) { mediaList.forEach((m3) => { if (m3 && m3.kind === "vid") m3.el.pause(); }); csTrack("video_fail", null, "creer"); $("serr").textContent = "Création impossible : " + (e.message || "erreur"); if (e.video) { $("sprog").textContent = ""; alert(e.message); } }
   $("svid").disabled = false;
 }
 $("svid").onclick = () => makeVideo(ST.cur);
@@ -2244,14 +2245,25 @@ $("dgo").onclick = async () => {
     const out = URL.createObjectURL(res.blob);
     $("dout").src = out; $("ddl").href = out; $("ddl").download = "clipscript-doublage.mp4";
     $("dout").style.display = $("ddl").style.display = "block";
-    spend(COST.dub); say("Vidéo doublée prête ! Durée : " + targetDuration.toFixed(1) + " s.");
-  } catch (e) { say("Création impossible : " + (e.message || "erreur")); }
+    spend(COST.dub); csTrack("video_ok", null, "doublage"); say("Vidéo doublée prête ! Durée : " + targetDuration.toFixed(1) + " s.");
+  } catch (e) { csTrack("video_fail", null, "doublage"); say("Création impossible : " + (e.message || "erreur")); }
   v.pause(); v.controls = true; $("dcv").style.display = "none";
   v.style.cssText = "display:block;width:100%;max-height:320px;margin-top:10px;background:#000";
   $("dinfo").before(v);
   if (wake) wake.release().catch(() => {});
   DUB.busy = false; $("dgo").disabled = $("dfile").disabled = false;
 };
+
+// ---- Suivi anonyme (silencieux : ne bloque jamais l'application) ----
+function csTrack(type, n, kind) {
+  try {
+    if (owner()) return;
+    let id = store.get("cs_uid", null);
+    if (!id) { id = crypto.randomUUID(); store.set("cs_uid", id); }
+    fetch("/api/track", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, type, n, kind, balance: bal() }) }).catch(() => {});
+  } catch (_) {}
+}
+try { if (!sessionStorage.getItem("cs_s")) { sessionStorage.setItem("cs_s", "1"); csTrack("login"); } } catch (_) {}
 </script>
 </body>
 </html>

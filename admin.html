@@ -1,0 +1,33 @@
+<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>ClipScript Admin</title>
+<style>:root{color-scheme:dark}body{margin:0;padding:14px;background:#0b0f14;color:#e8eef5;font:15px system-ui,sans-serif}input,select,button{font:inherit;padding:9px;border-radius:10px;border:1px solid #2a3441;background:#141b24;color:#e8eef5}button{background:#B6F24A;color:#0b0f14;border:0;font-weight:700}.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}.c{background:#141b24;border-radius:14px;padding:12px;margin-bottom:12px}.g .c{margin:0}.c b{display:block;font-size:1.6rem;color:#B6F24A}.s{overflow:auto;max-height:420px}table{border-collapse:collapse;width:100%;font-size:.82rem}td,th{padding:6px;border-bottom:1px solid #2a3441;text-align:left;white-space:nowrap}[hidden]{display:none!important}form{display:grid;gap:10px;max-width:320px;margin:15vh auto}</style>
+<form id="login"><h2>ClipScript Admin</h2><input id="email" type="email" placeholder="E-mail" required><input id="pw" type="password" placeholder="Mot de passe" required><button>Se connecter</button><p id="err"></p></form>
+<main id="app" hidden><p><button id="reload">Actualiser</button> <button id="out">Déconnexion</button></p>
+<div class="g" id="kpi"></div><div class="c"><canvas id="chart"></canvas></div>
+<div class="c"><h3>Utilisateurs</h3><input id="q" placeholder="Rechercher un ID"> <select id="st"><option value="">Tous statuts</option><option>actif</option><option>inactif</option></select> <select id="pl"><option value="">Toutes formules</option><option>gratuit</option><option>premium</option></select> <label>Inscrits depuis <input id="from" type="date"></label><div class="s" id="users"></div></div>
+<div class="c"><h3>Comportement</h3><div class="g" id="rank"></div></div>
+<div class="c"><h3>Transactions (codes activés)</h3><p>Confirme le montant après avoir vérifié la vente dans Chariow.</p><div class="s" id="sales"></div></div>
+<div class="c"><h3 id="jt">Journal</h3><div class="s" id="log"></div></div></main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script>
+const $=id=>document.getElementById(id),esc=v=>String(v??"").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";"),date=v=>new Date(v).toLocaleString("fr-FR");
+let D,chart;
+const api=async(body)=>{const r=await fetch("/api/admin",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});const d=await r.json().catch(()=>({}));if(!r.ok){if(r.status===401){$("app").hidden=true;$("login").hidden=false}throw new Error(d.error||"Erreur "+r.status)}return d};
+const table=(head,rows)=>rows.length?`<table><tr>${head.map(h=>`<th>${h}</th>`).join("")}</tr>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join("")}</tr>`).join("")}</table>`:"Aucune donnée.";
+const age=v=>(Date.now()-new Date(v))/864e5,active=u=>age(u.last_seen)<=7,paid=u=>u.revenue>0,short=id=>esc(id.slice(0,8));
+const events=list=>table(["Date","Utilisateur","Événement","Détail"],list.map(e=>[date(e.created_at),short(e.user_id),esc(e.type),esc([e.kind,e.n].filter(x=>x!==null&&x!=="").join(" "))]));
+function users(){const q=$("q").value.toLowerCase(),list=D.users.filter(u=>u.id.includes(q)&&(!$("st").value||(active(u)?"actif":"inactif")===$("st").value)&&(!$("pl").value||(paid(u)?"premium":"gratuit")===$("pl").value)&&(!$("from").value||u.created_at>=$("from").value));
+$("users").innerHTML=table(["ID","Inscrit","Vu","Connexions","Vidéos","Consommés","Solde","Statut","Compte",""],list.map(u=>[`<span title="${esc(u.id)}">${short(u.id)}</span>`,date(u.created_at),date(u.last_seen),u.logins,u.videos,u.used,esc(u.balance),active(u)?"actif":"inactif",paid(u)?"premium":"gratuit",`<button data-h="${esc(u.id)}">Historique</button>`]))}
+function draw(){const U=D.users,n=f=>U.filter(f).length,sum=k=>U.reduce((a,u)=>a+Number(u[k]||0),0),today=new Date().toISOString().slice(0,10),month=today.slice(0,7),monday=new Date();monday.setUTCDate(monday.getUTCDate()-(monday.getUTCDay()+6)%7);const week=monday.toISOString().slice(0,10);
+$("kpi").innerHTML=Object.entries({"Inscrits":U.length,"Actifs aujourd’hui":n(u=>u.last_seen>=today),"Actifs cette semaine":n(u=>u.last_seen>=week),"Actifs ce mois":n(u=>u.last_seen>=month),"Nouveaux (7 j)":n(u=>age(u.created_at)<=7),"Inactifs (+7 j)":n(u=>!active(u)),"Vidéos":sum("videos"),"Vidéos aujourd’hui":sum("videos_today"),"Crédits consommés":sum("used"),"Crédits restants":sum("balance"),"Gratuits":n(u=>!paid(u)),"Payants confirmés":n(paid),"Revenus confirmés":sum("revenue")}).map(([k,v])=>`<div class="c">${k}<b>${v}</b></div>`).join("");
+const top=(k)=>[...U].sort((a,b)=>b[k]-a[k]).slice(0,5).map(u=>`${short(u.id)} : ${u[k]}`).join("<br>")||"—";
+$("rank").innerHTML=Object.entries({"Plus actifs (jours)":top("active_days"),"Plus de vidéos":top("videos"),"Réguliers (3 jours et +)":n(u=>u.active_days>=3),"Jamais de vidéo":n(u=>!u.videos),"Crédits épuisés":n(u=>u.balance===0),"Dormants (+14 j)":n(u=>age(u.last_seen)>14)}).map(([k,v])=>`<div class="c">${k}<br>${v}</div>`).join("");
+$("sales").innerHTML=table(["Date","Utilisateur","Pack (crédits)","Montant"],D.sales.map(s=>[date(s.created_at),short(s.user_id),esc(s.n),s.confirmed?esc(s.amount):`<button data-c="${s.id}">Confirmer</button>`]));
+$("jt").textContent="Journal (200 derniers)";$("log").innerHTML=events(D.events);users();
+if(window.Chart){chart?.destroy();chart=new Chart($("chart"),{type:"line",data:{labels:D.daily.map(d=>d.day),datasets:[["Actifs","actives","#B6F24A"],["Inscriptions","signups","#5ac8fa"],["Vidéos","videos","#ff9f43"]].map(([label,k,c])=>({label,data:D.daily.map(d=>d[k]),borderColor:c,backgroundColor:c}))}})}}
+async function load(){D=await api({action:"data"});$("login").hidden=true;$("app").hidden=false;draw()}
+$("login").onsubmit=async e=>{e.preventDefault();$("err").textContent="";try{await api({action:"login",email:$("email").value,password:$("pw").value});$("pw").value="";await load()}catch(x){$("err").textContent=x.message}};
+$("out").onclick=async()=>{await api({action:"logout"});location.reload()};$("reload").onclick=()=>load().catch(x=>alert(x.message));
+["q","st","pl","from"].forEach(i=>$(i).oninput=()=>D&&users());
+document.onclick=async e=>{const {h,c}=e.target.dataset;try{if(h){$("jt").textContent="Historique de "+h.slice(0,8);$("log").innerHTML=events(await api({action:"history",id:h}));$("jt").scrollIntoView()}if(c){const a=prompt("Montant réellement encaissé :");if(a){await api({action:"confirm",id:Number(c),amount:Number(a.replace(",","."))});await load()}}}catch(x){alert(x.message)}};
+load().catch(()=>{});
+</script></html>
