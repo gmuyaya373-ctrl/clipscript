@@ -336,6 +336,7 @@ nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;st
     <textarea id="pvIdea" maxlength="2500" style="min-height:140px" placeholder="Ex. : Un samouraï médite sous une pluie d’étoiles, puis découvre une cité lumineuse…"></textarea>
     <label for="pvStyle">Style visuel</label><select id="pvStyle"><option value="Anime / Manga">Anime / Manga</option><option value="Cinéma 3D réaliste">Cinéma 3D réaliste</option><option value="Illustration sombre">Illustration sombre</option><option value="Cyberpunk">Cyberpunk</option></select>
     <label for="pvMedia">Importer tes propres photos / vidéos (optionnel)</label><input id="pvMedia" type="file" accept="image/*,video/*" multiple>
+    <label>Voix IA (sans enregistrement)</label><select class="voice"><option value="claire">Claire (gratuit)</option><option value="grave">Grave (PRO)</option><option value="energie">Énergique (PRO)</option><option value="recit">Narrateur (PRO)</option></select>
     <button class="go" id="pvGenerate">Générer 6 à 8 scènes (5 crédits)</button><div class="err" id="pvError" role="alert"></div><div id="pvScenes"></div>
     <canvas id="pvCanvas" width="720" height="1280" style="display:none;width:100%;border-radius:12px;background:#000"></canvas>
     <button class="go" id="pvExport" style="display:none">Exporter la vidéo MP4</button><video id="pvOut" controls playsinline style="display:none;width:100%;margin-top:12px"></video><a id="pvDownload" class="go" style="display:none;text-align:center;text-decoration:none">Télécharger le MP4</a>
@@ -1183,6 +1184,12 @@ async function captureAndResampleAudio(track, duration) {
   return rendered;
 }
 
+async function resampleVoice(buffer, duration) {
+  const off = new OfflineAudioContext(2, Math.ceil(duration * 48000), 48000);
+  const src = off.createBufferSource(); src.buffer = buffer; src.connect(off.destination); src.start(0);
+  return await off.startRendering();
+}
+
 async function encodeAudioBufferAac(audioBuffer, muxer, setError) {
   const encoder = new AudioEncoder({
     output: (chunk, meta) => muxer.addAudioChunk(chunk, meta),
@@ -1229,7 +1236,7 @@ async function encodeMp4Attempt(canvas, audioTrack, duration, onFrame, useAudio)
         audioConfig = { codec: "aac", numberOfChannels: 2, sampleRate: 48000 };
         // Capture l’audio en parallèle de la lecture/du rendu vidéo : ne pas
         // consommer toute la vidéo avant de commencer à demander ses images.
-        audioBufferPromise = captureAndResampleAudio(audioTrack, duration);
+        audioBufferPromise = audioTrack instanceof AudioBuffer ? resampleVoice(audioTrack, duration) : captureAndResampleAudio(audioTrack, duration);
       }
     } catch (audioError) {
       console.warn("Audio AAC indisponible : export MP4 vidéo seul.", audioError);
@@ -2341,74 +2348,204 @@ function montageFx(c, W, H, t, total, plan) {
 document.querySelectorAll(".back-home").forEach(b => b.addEventListener("click", () => go("home")));
 const STYLE_PROMPTS = {"Anime / Manga":"anime manga cinematic illustration","Cinéma 3D réaliste":"photorealistic cinematic 3D render","Illustration sombre":"dark atmospheric detailed illustration","Cyberpunk":"cyberpunk neon cinematic concept art"};
 let pvScenes = [], pvMediaUrls = [], pvRecorder = null, pvChunks = [], pvRecognition = null, pvAudioBlob = null;
-function pollinationsUrl(prompt, seed) {
-  const p = encodeURIComponent(prompt + ", vertical 9:16 composition, highly detailed, polished high resolution artwork, no text, no watermark");
-  return "https://image.pollinations.ai/prompt/" + p + "?width=1080&height=1920&seed=" + seed + "&nologo=true&enhance=true";
+let pvAudioCtx = null;
+const pvAC = () => pvAudioCtx || (pvAudioCtx = new (window.AudioContext || window.webkitAudioContext)());
+function canvasArt(seed) {
+  const c = document.createElement("canvas"); c.width = 720; c.height = 1280;
+  const x = c.getContext("2d"), h = seed % 360, g = x.createLinearGradient(0, 0, 720, 1280);
+  g.addColorStop(0, `hsl(${h},60%,12%)`); g.addColorStop(1, `hsl(${(h + 70) % 360},70%,38%)`);
+  x.fillStyle = g; x.fillRect(0, 0, 720, 1280);
+  for (let k = 0; k < 90; k++) {
+    x.fillStyle = `hsla(${(h + k * 3) % 360},90%,70%,${0.05 + (k % 5) * 0.04})`;
+    x.beginPath(); x.arc((k * 197 + seed) % 720, (k * 331 + seed) % 1280, 3 + (k * 13) % 60, 0, 7); x.fill();
+  }
+  return c.toDataURL("image/jpeg", 0.92);
 }
+async function fetchImage(prompt, seed) {
+  try {
+    const r = await fetch("/api/image", { method: "POST", headers: hdr(), signal: AbortSignal.timeout(58000), body: JSON.stringify({ mode: "image", prompt, seed }) });
+    const d = await r.json();
+    if (r.ok && d.image) return d.image;
+  } catch (_) {}
+  return canvasArt(seed);
+}
+const fileUrl = (f) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f); });
 function makeSceneCard(scene, i, host) {
-  const card=document.createElement("article"); card.className="scene card";
-  const img=document.createElement("img"); img.loading="lazy"; img.alt="Illustration scène "+(i+1); img.style.cssText="width:100%;border-radius:12px;aspect-ratio:9/16;object-fit:cover;background:#111";
-  img.src=scene.img || pollinationsUrl(scene.visual_prompt, scene.seed);
-  img.onerror=()=>{img.style.display="none"; const fb=document.createElement("div");fb.className="meta";fb.textContent="Visuel indisponible — utilise un média importé ou réessaie.";card.appendChild(fb);};
-  const title=document.createElement("b");title.textContent="Scène "+(i+1)+" · "+(scene.camera||"Travelling");
-  const txt=document.createElement("p");txt.textContent=scene.narration||scene.voice||"";
-  card.append(img,title,txt); host.appendChild(card);
+  const card = document.createElement("article"); card.className = "scene card";
+  const img = document.createElement("img"); img.alt = "Illustration scène " + (i + 1);
+  img.style.cssText = "width:100%;border-radius:12px;aspect-ratio:9/16;object-fit:cover;background:#111";
+  const title = document.createElement("b"); title.textContent = "Scène " + (i + 1) + " · " + (scene.camera || "travelling");
+  const txt = document.createElement("p"); txt.textContent = scene.narration || "";
+  const file = document.createElement("input"); file.type = "file"; file.accept = "image/*"; file.hidden = true;
+  const button = (label, fn) => { const b = document.createElement("button"); b.type = "button"; b.className = "ghost"; b.style.width = "100%"; b.textContent = label; b.onclick = fn; return b; };
+  const regen = button("🔄 Régénérer cette image", () => { scene.seed++; scene.load(); });
+  const own = button("🖼️ Remplacer par ma photo", () => file.click());
+  let version = 0;
+  const show = (src) => { scene.img = src; img.src = src; };
+  scene.load = async () => {
+    const v = ++version; regen.disabled = true; img.style.opacity = 0.4;
+    const src = await fetchImage(scene.visual_prompt, scene.seed);
+    if (v === version) { show(src); regen.disabled = false; img.style.opacity = 1; }
+  };
+  file.onchange = async () => { if (!file.files[0]) return; version++; show(await fileUrl(file.files[0])); regen.disabled = false; img.style.opacity = 1; };
+  card.append(img, title, txt, regen, own, file); host.appendChild(card);
+  scene.show = show;
+}
+let pvBusy = false;
+async function showScenes(scenes) {
+  pvScenes = scenes; const host = $("pvScenes"); host.innerHTML = "";
+  scenes.forEach((s, i) => makeSceneCard(s, i, host));
+  $("pvCanvas").style.display = "block"; $("pvExport").style.display = "block";
+  $("pvOut").style.display = "none"; $("pvDownload").style.display = "none";
+  host.scrollIntoView({ behavior: "smooth" });
+  const photos = Array.from($("pvMedia").files || []).filter((f) => f.type.startsWith("image/"));
+  pvBusy = true;
+  let next = 0, done = 0;
+  // Deux images à la fois pour ménager les quotas.
+  const worker = async () => {
+    while (next < scenes.length) {
+      const i = next++;
+      if (photos[i]) scenes[i].show(await fileUrl(photos[i])); else await scenes[i].load();
+      $("pvStatus").textContent = "Illustrations : " + (++done) + "/" + scenes.length;
+    }
+  };
+  try { await Promise.all([worker(), worker()]); } finally { pvBusy = false; }
+  $("pvStatus").textContent = "Illustrations prêtes.";
 }
 async function requestProScenes(textValue, styleValue, mode) {
-  const rr=await fetch("/api/generate",{method:"POST",headers:hdr(),body:JSON.stringify({mode:"pro_video",scenario:textValue,visualStyle:styleValue,sourceMode:mode})});
-  const dd=await rr.json().catch(()=>({}));
-  if(!rr.ok) throw new Error(dd.error||"Génération indisponible.");
-  return dd.scenes||[];
+  const rr = await fetch("/api/generate", { method: "POST", headers: hdr(), body: JSON.stringify({ mode: "pro_video", scenario: textValue, visualStyle: styleValue, sourceMode: mode }) });
+  const dd = await rr.json().catch(() => ({}));
+  if (!rr.ok) throw new Error(dd.error || "Génération indisponible.");
+  return dd.scenes || [];
 }
-$("pvGenerate").onclick=async()=>{
- const idea=$("pvIdea").value.trim(), err=$("pvError"), btn=$("pvGenerate");err.textContent="";
- if(idea.length<12){err.textContent="Décris ton scénario en quelques phrases.";return;}
- if(!requireCredits(5,err))return;
- btn.disabled=true;btn.textContent="Découpage du scénario…";$("pvScenes").innerHTML="";
- try{pvScenes=await requestProScenes(idea,$("pvStyle").value,"text");
-   if(pvScenes.length<6)throw new Error("Le serveur n’a pas fourni assez de scènes.");
-   pvScenes.forEach((sc,i)=>makeSceneCard(sc,i,$("pvScenes")));
-   const files=Array.from($("pvMedia").files||[]);
-   if(files.length){pvMediaUrls=files.map(f=>URL.createObjectURL(f));}
-   $("pvExport").style.display="block";$("pvCanvas").style.display="block";spend(5);csTrack("pro_video_scenes",pvScenes.length,"scenario");
-   $("pvStatus").textContent="Scénario découpé en "+pvScenes.length+" scènes. Les illustrations sont chargées depuis Pollinations.ai.";
- }catch(e){err.textContent=e.message||"Erreur.";}finally{btn.disabled=false;btn.textContent="Générer 6 à 8 scènes (5 crédits)";}
+$("pvGenerate").onclick = async () => {
+  const idea = $("pvIdea").value.trim(), err = $("pvError"), btn = $("pvGenerate"); err.textContent = "";
+  if (idea.length < 12) { err.textContent = "Décris ton scénario en quelques phrases."; return; }
+  if (pvBusy || !requireCredits(5, err)) return;
+  btn.disabled = true; btn.textContent = "Création des scènes…";
+  try {
+    const scenes = await requestProScenes(idea, $("pvStyle").value, "text");
+    if (scenes.length < 6) throw new Error("Le serveur n’a pas fourni assez de scènes.");
+    // Un scénario écrit utilise la voix IA, pas un ancien enregistrement.
+    clearVoice(); spend(5); csTrack("pro_video_scenes", scenes.length, "scenario");
+    await showScenes(scenes);
+  } catch (e) { err.textContent = e.message || "Erreur."; }
+  finally { btn.disabled = false; btn.textContent = "Générer 6 à 8 scènes (5 crédits)"; }
 };
-$("pvExport").onclick=async()=>{
- const c=$("pvCanvas"),x=c.getContext("2d"),status=$("pvStatus"),duration=Math.max(12,pvScenes.length*3);
- const imported=Array.from($("pvMedia").files||[]);
- const imgs=await Promise.all(pvScenes.map((sc,i)=>new Promise(resolve=>{
-   const im=new Image(); im.crossOrigin="anonymous";
-   im.onload=()=>resolve(im);
-   im.onerror=()=>{
-     const f=imported[i%Math.max(1,imported.length)];
-     if(f && f.type.startsWith("image/")){const local=new Image();local.onload=()=>resolve(local);local.onerror=()=>resolve(null);local.src=URL.createObjectURL(f);}
-     else resolve(null);
-   };
-   im.src=sc.img||pollinationsUrl(sc.visual_prompt,sc.seed);
- })));
- const valid=imgs.filter(Boolean); if(!valid.length){status.textContent="Aucune illustration n’a pu être chargée. Vérifie l’accès réseau puis réessaie.";return;}
- let idx=0; const draw=(t)=>{idx=Math.min(imgs.length-1,Math.floor(t/(duration/imgs.length)));const im=imgs[idx]||valid[idx%valid.length];x.fillStyle="#10131a";x.fillRect(0,0,c.width,c.height);if(im){const scale=Math.max(c.width/im.width,c.height/im.height),w=im.width*scale,h=im.height*scale;x.drawImage(im,(c.width-w)/2,(c.height-h)/2,w,h);}x.fillStyle="rgba(0,0,0,.58)";x.fillRect(20,1000,680,190);x.fillStyle="#fff";x.font="bold 34px system-ui";x.textAlign="center";x.fillText(String(pvScenes[idx].narration||"").slice(0,65),360,1080,630);};
- try{status.textContent="Encodage MP4…";const result=await encodeMp4(c,null,duration,(t)=>draw(t));const url=URL.createObjectURL(result.blob);$("pvOut").src=url;$("pvOut").style.display="block";$("pvDownload").href=url;$("pvDownload").download="clipscript-pro.mp4";$("pvDownload").style.display="block";status.textContent="Export terminé.";}catch(e){status.textContent="Export impossible : "+(e.message||"erreur");}
+function clearVoice() { pvAudioBlob = null; $("pvAudio").removeAttribute("src"); $("pvAudio").style.display = "none"; }
+function setVoice(blob) { pvAudioBlob = blob; $("pvAudio").src = URL.createObjectURL(blob); $("pvAudio").style.display = "block"; }
+$("pvRecord").insertAdjacentHTML("afterend", '<button class="ghost" id="pvImport" type="button" style="width:100%">📁 Importer un audio vocal (MP3/M4A/WAV)</button><input id="pvAudioFile" type="file" accept="audio/*,.mp3,.m4a,.wav" hidden>');
+$("pvImport").onclick = () => $("pvAudioFile").click();
+$("pvAudioFile").onchange = () => {
+  const f = $("pvAudioFile").files[0]; if (!f) return;
+  setVoice(f); $("pvTranscript").value = "";
+  $("pvVoiceError").textContent = "Audio importé. Écris ou colle maintenant son texte pour illustrer le récit.";
 };
-$("pvRecord").onclick=async()=>{
- const b=$("pvRecord");
- if(pvRecorder&&pvRecorder.state==="recording"){pvRecorder.stop();if(pvRecognition)try{pvRecognition.stop()}catch(_){}b.textContent="● Démarrer l’enregistrement";return;}
- try{const stream=await navigator.mediaDevices.getUserMedia({audio:true});pvChunks=[];pvRecorder=new MediaRecorder(stream);pvRecorder.ondataavailable=e=>{if(e.data.size)pvChunks.push(e.data)};pvRecorder.onstop=()=>{pvAudioBlob=new Blob(pvChunks,{type:pvRecorder.mimeType||"audio/webm"});$("pvAudio").src=URL.createObjectURL(pvAudioBlob);$("pvAudio").style.display="block";stream.getTracks().forEach(t=>t.stop());};
- const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
- if(SR){pvRecognition=new SR();pvRecognition.lang="fr-FR";pvRecognition.continuous=true;pvRecognition.interimResults=true;pvRecognition.onresult=e=>{let out="";for(let i=0;i<e.results.length;i++)out+=e.results[i][0].transcript+" ";$("pvTranscript").value=out.trim();};pvRecognition.start();}
- pvRecorder.start();b.textContent="■ Arrêter l’enregistrement";
- }catch(e){$("pvVoiceError").textContent="Micro indisponible. Tu peux saisir ton récit dans le champ texte.";}
+let pvStarting = false;
+$("pvRecord").onclick = () => {
+  const b = $("pvRecord"), err = $("pvVoiceError");
+  if (pvRecorder && pvRecorder.state === "recording") {
+    pvRecorder.stop(); const rec = pvRecognition; pvRecognition = null; try { rec && rec.stop(); } catch (_) {}
+    b.textContent = "● Démarrer l’enregistrement"; return;
+  }
+  if (pvStarting) return;
+  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) { err.textContent = "Ce navigateur ne permet pas l’enregistrement. Ouvre le site dans Chrome ou importe un audio."; return; }
+  pvStarting = true; err.textContent = "Autorise le micro si Chrome le demande.";
+  // Les deux demandes partent directement du clic (exigé par Android Chrome).
+  const mic = navigator.mediaDevices.getUserMedia({ audio: true });
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  $("pvTranscript").value = "";
+  if (SR) {
+    const rec = new SR(); let base = "";
+    rec.lang = "fr-FR"; rec.continuous = true; rec.interimResults = true;
+    rec.onresult = (e) => { $("pvTranscript").value = (base + " " + Array.from(e.results, (r) => r[0].transcript).join(" ")).trim(); };
+    rec.onend = () => { if (pvRecognition === rec) { base = $("pvTranscript").value; try { rec.start(); } catch (_) {} } };
+    rec.onerror = (e) => { if (e.error !== "no-speech") { if (pvRecognition === rec) pvRecognition = null; err.textContent = "Transcription indisponible : l’audio est enregistré, saisis le texte à la main."; } };
+    pvRecognition = rec; try { rec.start(); } catch (_) {}
+  }
+  mic.then((stream) => {
+    clearVoice(); const chunks = []; pvRecorder = new MediaRecorder(stream);
+    pvRecorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+    pvRecorder.onstop = () => { stream.getTracks().forEach((t) => t.stop()); setVoice(new Blob(chunks, { type: chunks[0]?.type || "audio/webm" })); };
+    pvRecorder.start(); b.textContent = "■ Arrêter l’enregistrement"; err.textContent = "Enregistrement en cours…";
+  }).catch((e) => {
+    const rec = pvRecognition; pvRecognition = null; try { rec && rec.abort(); } catch (_) {}
+    err.textContent = e.name === "NotAllowedError"
+      ? "Micro bloqué. Dans Chrome : icône à gauche de l’adresse → Autorisations → Micro → Autoriser, puis recharge. Ou importe un audio."
+      : "Micro indisponible (" + e.name + "). Ferme les autres applis qui l’utilisent ou importe un audio.";
+  }).finally(() => { pvStarting = false; });
 };
-$("pvVoiceGenerate").onclick=async()=>{
- const txt=$("pvTranscript").value.trim(),err=$("pvVoiceError"),host=$("pvScenes");err.textContent="";
- if(txt.length<12){err.textContent="Parle ou colle ton récit avant de continuer.";return;}
- try{const scenes=await requestProScenes(txt,$("pvVoiceStyle").value,"voice");scenes.forEach((sc,i)=>makeSceneCard(sc,i,host));err.textContent="Illustrations créées. Ton enregistrement est conservé dans le lecteur audio ci-dessus.";}catch(e){err.textContent=e.message||"Erreur.";}
+$("pvVoiceGenerate").onclick = async () => {
+  const txt = $("pvTranscript").value.trim(), err = $("pvVoiceError"), btn = $("pvVoiceGenerate"); err.textContent = "";
+  if (pvRecorder && pvRecorder.state === "recording") { err.textContent = "Arrête d’abord l’enregistrement."; return; }
+  if (txt.length < 12) { err.textContent = "Parle ou colle ton récit avant de continuer."; return; }
+  if (pvBusy) return;
+  btn.disabled = true;
+  try { await showScenes(await requestProScenes(txt, $("pvVoiceStyle").value, "voice")); }
+  catch (e) { err.textContent = e.message || "Erreur."; }
+  finally { btn.disabled = false; }
 };
-$("charGenerate").onclick=()=>{
- const prompt=$("charPrompt").value.trim();if(prompt.length<8){$("charResult").textContent="Décris ton personnage.";return;}
- const url=pollinationsUrl(prompt+", "+STYLE_PROMPTS[$("charStyle").value],Math.floor(Math.random()*1e9));
- $("charResult").innerHTML="";const im=document.createElement("img");im.src=url;im.alt="Personnage généré";im.style.cssText="display:block;width:100%;border-radius:14px;margin-top:12px";im.onerror=()=>{$("charResult").textContent="Le service d’illustration est momentanément indisponible.";};$("charResult").appendChild(im);
+// Voix réelle si présente, sinon voix IA scène par scène.
+async function pvSoundtrack(status) {
+  const ac = pvAC();
+  if (pvAudioBlob) {
+    const voice = await ac.decodeAudioData(await pvAudioBlob.arrayBuffer());
+    if (voice.duration > 180) throw new Error("Audio trop long (3 minutes maximum).");
+    const weights = pvScenes.map((s) => Math.max(1, s.narration.length)), sum = weights.reduce((a, b) => a + b, 0);
+    return { audio: voice, lengths: weights.map((w) => voice.duration * w / sum) };
+  }
+  const parts = [];
+  for (let i = 0; i < pvScenes.length; i++) {
+    status.textContent = "Voix IA : " + (i + 1) + "/" + pvScenes.length;
+    parts.push(await ttsBuf(pvScenes[i].narration, "fr", ac, () => { status.textContent = "Quota voix atteint, patiente…"; }));
+  }
+  const lengths = parts.map((p) => p.duration + 0.25);
+  const off = new OfflineAudioContext(1, Math.ceil(lengths.reduce((a, b) => a + b, 0) * 48000), 48000);
+  let at = 0;
+  parts.forEach((p, i) => { const s = off.createBufferSource(); s.buffer = p; s.connect(off.destination); s.start(at); at += lengths[i]; });
+  return { audio: await off.startRendering(), lengths };
+}
+$("pvExport").onclick = async () => {
+  const c = $("pvCanvas"), x = c.getContext("2d"), status = $("pvStatus"), btn = $("pvExport");
+  if (pvBusy || pvScenes.some((s) => !s.img)) { status.textContent = "Attends la fin des illustrations."; return; }
+  btn.disabled = true; pvAC().resume();
+  try {
+    const imgs = await Promise.all(pvScenes.map(async (s) => {
+      const im = new Image(); im.src = s.img;
+      try { await im.decode(); } catch (_) { im.src = canvasArt(s.seed); await im.decode(); }
+      return im;
+    }));
+    const { audio, lengths } = await pvSoundtrack(status);
+    const draw = (t) => {
+      let i = 0, start = 0;
+      while (i < lengths.length - 1 && t >= start + lengths[i]) start += lengths[i++];
+      const im = imgs[i], scale = Math.max(720 / im.width, 1280 / im.height) * (1 + 0.08 * Math.min(1, (t - start) / lengths[i]));
+      x.drawImage(im, (720 - im.width * scale) / 2, (1280 - im.height * scale) / 2, im.width * scale, im.height * scale);
+      // Sous-titres par groupes de 8 mots, au rythme de la scène.
+      const w = pvScenes[i].narration.split(/\s+/), groups = Math.ceil(w.length / 8);
+      const k = Math.max(0, Math.min(groups - 1, Math.floor((t - start) / lengths[i] * groups)));
+      const line = w.slice(k * 8, k * 8 + 8);
+      x.fillStyle = "rgba(0,0,0,.6)"; x.fillRect(20, 1000, 680, 170);
+      x.fillStyle = "#fff"; x.font = "bold 36px system-ui"; x.textAlign = "center";
+      x.fillText(line.slice(0, 4).join(" "), 360, 1070, 640);
+      x.fillText(line.slice(4).join(" "), 360, 1125, 640);
+    };
+    status.textContent = "Encodage MP4…";
+    const result = await encodeMp4(c, audio, audio.duration, draw);
+    const url = URL.createObjectURL(result.blob);
+    $("pvOut").src = url; $("pvOut").style.display = "block";
+    $("pvDownload").href = url; $("pvDownload").download = "clipscript-pro.mp4"; $("pvDownload").style.display = "block";
+    status.textContent = "Export terminé.";
+  } catch (e) { status.textContent = "Export impossible : " + (e.message || "erreur"); }
+  finally { btn.disabled = false; }
+};
+$("charGenerate").onclick = async () => {
+  const prompt = $("charPrompt").value.trim(), box = $("charResult"), btn = $("charGenerate");
+  if (prompt.length < 8) { box.textContent = "Décris ton personnage."; return; }
+  btn.disabled = true; box.textContent = "Création du personnage…";
+  const im = document.createElement("img"); im.alt = "Personnage généré"; im.style.cssText = "display:block;width:100%;border-radius:14px;margin-top:12px";
+  im.src = await fetchImage(prompt + ", " + STYLE_PROMPTS[$("charStyle").value], Math.floor(Math.random() * 1e9));
+  box.innerHTML = ""; box.appendChild(im); btn.disabled = false;
 };
 
 go("home");
