@@ -154,10 +154,18 @@ async function geminiGenerate(model, text, voice, key) {
   return { ok: true, audio: pcmFrom(inl.data, m ? parseInt(m[1], 10) : 24000) };
 }
 
-async function viaGemini(text, lang) {
+const STYLES = {
+  claire: ["Kore", ""],
+  grave: ["Charon", "Dis d'une voix grave, lente et sombre : "],
+  energie: ["Puck", "Dis avec énergie et conviction, comme un mentor : "],
+  recit: ["Sulafat", "Raconte d'une voix posée de documentaire : "],
+};
+async function viaGemini(text, lang, style) {
   const key = (process.env.GEMINI_API_KEY || "").trim();
   if (!key) return fail(0, "Gemini : clé manquante");
-  const voice = GEM_VOICES[lang];
+  const [name, hint] = STYLES[style] || [GEM_VOICES[lang], ""];
+  const voice = style ? name : GEM_VOICES[lang];
+  if (lang === "fr") text = hint + text;
   const primary = process.env.GEMINI_TTS_MODEL || "gemini-2.5-flash-preview-tts";
   for (let k = 0; k < 2; k++) {
     const r = await geminiGenerate(primary, text, voice, key);
@@ -184,10 +192,12 @@ export default async function handler(req, res) {
     ? orderOf(process.env.TTS_ORDER_EN, "groq,google,gemini")
     : orderOf(process.env.TTS_ORDER_FR, "google,gemini");
 
+  const style = STYLES[b.voice] ? b.voice : "";
+  if (style && style !== "claire") order.sort((a, z) => (z === "gemini") - (a === "gemini"));
   const errors = [];
   let quota = false;
   for (const name of order) {
-    const r = await ENGINES[name](text, lang);
+    const r = await ENGINES[name](text, lang, style);
     if (r.ok) return res.status(200).json({ ...r.audio, engine: name });
     if (r.status === 429) quota = true;
     errors.push(name + " " + (r.status || "") + " " + (r.text || ""));

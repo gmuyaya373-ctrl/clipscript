@@ -328,6 +328,15 @@ export default async function handler(req, res) {
   const key = (process.env.GROQ_API_KEY || "").trim();
   if (!key) return res.status(500).json({ error: "Clé GROQ_API_KEY manquante." });
 
+  if (b.mode === "montage") {
+    const subject = String(b.subject || "").slice(0, 300), count = Math.min(12, Math.max(3, Math.round((Number(b.duration) || 30) / 4)));
+    const r = await fetch(GROQ_URL, { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + key },
+      body: JSON.stringify({ model: GROQ_MODEL, temperature: 0.6, response_format: { type: "json_object" },
+        messages: [{ role: "user", content: `Plan de montage pour une vidéo verticale sur : "${subject}". Réponds en JSON {"items":[{"word":"1 ou 2 mots forts","icon":"un emoji","note":"encart de 5 mots maximum"}]} avec exactement ${count} éléments, en français, sans rien inventer (pas de chiffres, prix ni promesses).` }] }) });
+    if (!r.ok) return res.status(502).json({ error: "Plan de montage indisponible." });
+    try { const d = await r.json(); return res.status(200).json({ items: JSON.parse(d.choices[0].message.content).items.slice(0, count) }); }
+    catch (e) { return res.status(502).json({ error: "Plan de montage illisible, réessaie." }); }
+  }
   const style = cleanStyle(b.visualStyle);
   if (b.mode === "custom") return handleCustom(res, b, key, style);
 
