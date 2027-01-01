@@ -119,8 +119,6 @@ nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;st
     <div class="chips" id="c-dur"></div>
     <label>Style de voix</label><select class="voice"><option value="claire">Claire (gratuit)</option><option value="grave">Grave (PRO)</option><option value="energie">Énergique (PRO)</option><option value="recit">Narrateur (PRO)</option></select>
     <label style="display:flex;gap:8px;align-items:center"><input id="manga" type="checkbox" style="width:auto"> ⚔️ Effet Combat Manga (PRO)</label>
-    <label for="avatarDescription">Description libre du personnage / univers (facultatif)</label><textarea id="avatarDescription" maxlength="500" placeholder="Décris précisément le personnage, son apparence, ses vêtements, son action et le décor…"></textarea>
-    <label for="avatarStyle">Style visuel</label><select id="avatarStyle"><option>Anime / Manga</option><option>Cinéma 3D réaliste</option><option>Illustration sombre</option><option>Cyberpunk</option></select>
     <label for="tone">Ton</label>
     <select id="tone">
       <option value="direct">Direct et énergique</option>
@@ -187,7 +185,7 @@ nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;st
 </section>
 
 <section class="screen" id="s-home"><h1>ClipScript Prime</h1><p class="sub"><span id="hleft"></span> · <b id="hstat"></b></p>
-  <div class="hgrid"><button data-go="create">🎬 Script & Voix IA</button><button data-go="provideo" data-fx="provideo">🎬 Génération Vidéo <small>PRO</small></button><button data-go="character" data-fx="avatar">🧍 Personnage <small>PRO</small></button><button data-go="dub" data-fx="montage">✨ Monteur IA <small>PRO</small></button>
+  <div class="hgrid"><button data-go="create">🎬 Script & Voix IA</button><button data-go="provideo" data-fx="provideo">🎬 Génération Vidéo <small>PRO</small></button><button data-go="character" data-fx="avatar">🧍 Mon Personnage <small>PRO</small></button><button data-go="dub" data-fx="montage">✨ Monteur IA <small>PRO</small></button>
   <button data-go="adapt">📝 Adapter un texte</button><button data-go="video">🎞️ Format vidéo</button><button data-go="hist">🕘 Historique</button><button data-go="set">⚙️ Réglages</button></div></section>
 <section class="screen" id="s-aff"><button class="ghost back-home" type="button">← Retour à l’Accueil</button><h1>Affiliation <small>PRO</small></h1>
   <div class="card"><label>Ton lien d’affiliation</label><input id="alink" placeholder="https://…"><button class="ghost" id="apromo">🚀 Préparer une promo ClipScript</button></div>
@@ -352,12 +350,15 @@ nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;st
   </div>
 </section>
 <section class="screen" id="s-character">
-  <button class="ghost back-home" type="button">← Retour à l’Accueil</button><h1>🧍 Personnage PRO</h1>
-  <p class="sub">Décris librement le personnage et son univers, sans silhouette prédéfinie.</p>
-  <div class="card"><label for="charPrompt">Description complète</label><textarea id="charPrompt" maxlength="1200" placeholder="Âge adulte fictif, apparence, tenue, expression, pose, décor, éclairage…"></textarea>
-  <label for="charStyle">Style visuel</label><select id="charStyle"><option>Anime / Manga</option><option>Cinéma 3D réaliste</option><option>Illustration sombre</option><option>Cyberpunk</option></select>
-  <label for="charMedia">Photos / vidéos de référence</label><input id="charMedia" type="file" accept="image/*,video/*" multiple>
-  <button class="go" id="charGenerate">Préparer mon personnage</button><div id="charResult"></div></div>
+  <button class="ghost back-home" type="button">← Retour à l’Accueil</button><h1>🧍 Mon Personnage PRO</h1>
+  <p class="sub">Importe ton personnage : il devient la vedette de tes vidéos.</p>
+  <div class="card"><input id="myFile" type="file" accept="image/*" hidden><button type="button" class="pick" id="myPick">Choisir dans ma galerie</button>
+  <img id="myPrev" alt="Mon personnage" style="display:none;max-width:100%;max-height:260px;margin:12px auto 0">
+  <label class="opt"><input id="myOn" type="checkbox" checked> Utiliser mon personnage dans mes vidéos</label>
+  <label for="myVoice">Mon enregistrement vocal (facultatif, remplace la voix IA)</label><input id="myVoice" type="file" accept="audio/*">
+  <button class="go" id="myGo">Écrire mon script</button>
+  <button type="button" class="ghost" id="myDel" style="width:100%;margin-top:10px">Supprimer le personnage</button>
+  <div class="meta" id="myMsg">Un PNG à fond transparent donne le meilleur rendu.</div></div>
 </section>
 </div>
 <nav><div id="nav"></div></nav>
@@ -1749,11 +1750,12 @@ async function makeVideo(r) {
   let mediaList = [];
   try {
     $("sprog").textContent = "Préparation des visuels…";
-    const imgs = await loadImgs(r);
+    const own = myActive();
+    const imgs = own ? r.scenes.map(() => null) : await loadImgs(r);
     mediaList = imgs;
     // Les médias personnels sont préparés séparément des scènes : ils ne dépendent
     // jamais de medias[sceneIndex] et restent présents sur toute la durée de l'export.
-    const customTimeline = customMediaFiles.length ? await buildCustomMediaTimeline() : null;
+    const customTimeline = !own && customMediaFiles.length ? await buildCustomMediaTimeline() : null;
     if (!customTimeline || !customTimeline.items.length) {
       for (let k = 0; k < r.scenes.length; k++) {
         const sc = r.scenes[k], media = imgs[k];
@@ -1766,13 +1768,17 @@ async function makeVideo(r) {
     }
     let bufs = null, vnote = "";
     const nImg = imgs.filter(Boolean).length, wanted = r.scenes.filter((s) => s.img || s.video).length;
-    if (!wanted) vnote += "Aucun visuel reçu du serveur : fond en dégradé. ";
+    if (own) {} else if (!wanted) vnote += "Aucun visuel reçu du serveur : fond en dégradé. ";
     else if (!nImg) vnote += "Les visuels n’ont pas pu se charger (vérifie api/img.js et PIXABAY_API_KEY) : fond en dégradé. ";
     else if (nImg < wanted) vnote += (wanted - nImg) + " visuel(s) n’ont pas chargé : dégradé à la place. ";
-    try {
+    let mine = null;
+    const vf = own && $("myVoice").files[0];
+    if (vf) try { mine = await getAC().decodeAudioData(await vf.arrayBuffer()); } catch (e0) { vnote += "Enregistrement illisible : voix IA utilisée. "; }
+    if (!mine) try {
       bufs = await getAudio(r, (k, n, wait) => { $("sprog").textContent = wait ? "Voix off : quota atteint, nouvelle tentative…" : "Voix off : " + k + " / " + n; });
     } catch (e1) { vnote += "Voix IA indisponible (" + (e1.message || "erreur") + "). Vidéo créée sans voix. "; }
-    const durs = r.scenes.map((s, i) => (bufs ? Math.max(2.5, bufs[i].duration + 0.5) : Math.min(8, Math.max(2.8, s.voice.length / 13))));
+    const chars = r.scenes.reduce((a, s) => a + s.voice.length, 0) || 1;
+    const durs = r.scenes.map((s, i) => (mine ? (mine.duration + 0.3) * s.voice.length / chars : bufs ? Math.max(2.5, bufs[i].duration + 0.5) : Math.min(8, Math.max(2.8, s.voice.length / 13))));
     const total = durs.reduce((a, b) => a + b, 0), n = durs.length;
     const ac = getAC(); try { await ac.resume(); } catch (e2) {}
     if (ac.state !== "running") vnote += "L’audio n’a pas démarré : touche l’écran puis recommence. ";
@@ -1797,6 +1803,7 @@ async function makeVideo(r) {
       mg2.gain.linearRampToValueAtTime(0, base + total);
       ms.connect(mg2); mg2.connect(dst); ms.start(base); ms.stop(base + total + 0.1);
     } else startMusic(ac, dst, base, total, style);
+    if (mine) { const s = ac.createBufferSource(); s.buffer = mine; s.connect(dst); s.start(base + 0.15); }
     if (bufs) { let off = 0; bufs.forEach((b, i) => { const s = ac.createBufferSource(); s.buffer = b; s.connect(dst); s.start(base + off + 0.15); off += durs[i]; }); }
     const FPS = 30;
     const realTime = [...imgs, ...(customTimeline ? customTimeline.items : [])].some((m) => m && m.el && isImportedVideo(m.el));
@@ -1825,13 +1832,13 @@ async function makeVideo(r) {
         }
       }
 
-      await drawSlide(
+      if (own) myFrame(x, W, H, r.scenes[i], i, Math.min(1, localSceneTime / durs[i]), n, tt, durs[i], mine ? level(mine, tt - 0.15) : level(bufs && bufs[i], localSceneTime - 0.15));
+      else await drawSlide(
         x, W, H, r.scenes[i], i,
         Math.min(1, localSceneTime / durs[i]), n,
         active, mediaTime
       );
-      if ($("manga").checked && isPro()) fxManga(x, W, H, tt, localSceneTime);
-      if ($("avatar").value && isPro()) drawAvatar(x, W, H, tt, $("avatar").value, level(bufs && bufs[i], localSceneTime));
+      if (!own && $("manga").checked && isPro()) fxManga(x, W, H, tt, localSceneTime);
       $("sprog").textContent = "Création de la vidéo : " + Math.round(tt) + " / " + Math.round(total) + " s. Ne quitte pas cet écran.";
     };
 
@@ -1839,7 +1846,8 @@ async function makeVideo(r) {
     const firstMedia = customTimeline && customTimeline.items.length
       ? getCustomMediaAtTime(customTimeline, 0).media
       : imgs[0];
-    await drawSlide(x, W, H, r.scenes[0], 0, 0, n, firstMedia, 0);
+    if (own) myFrame(x, W, H, r.scenes[0], 0, 0, n, 0, durs[0], 0);
+    else await drawSlide(x, W, H, r.scenes[0], 0, 0, n, firstMedia, 0);
     const filename="clipscript-"+ST.sf+".mp4";
     const result=await exportWithBestEncoder(c,dst.stream.getAudioTracks()[0],total,drawAt,filename);
     imgs.forEach(m3=>{if(m3&&m3.kind==="vid")m3.el.pause();});
@@ -2291,7 +2299,6 @@ document.querySelectorAll("[data-go]").forEach((b) => { b.onclick = () => {
   go(b.dataset.go);
   if (fx === "manga") $("manga").checked = true;
   if (fx === "montage") $("montage").checked = true;
-  if (fx === "avatar") { $("charPrompt").focus(); }
 }; });
 function homeRefresh() { $("hleft").textContent = $("left").textContent; $("hstat").textContent = isPro() ? "PRO ⚡" : "Gratuit"; }
 const baseGo = go; go = (k) => { baseGo(k); homeRefresh(); };
@@ -2539,14 +2546,85 @@ $("pvExport").onclick = async () => {
   } catch (e) { status.textContent = "Export impossible : " + (e.message || "erreur"); }
   finally { btn.disabled = false; }
 };
-$("charGenerate").onclick = async () => {
-  const prompt = $("charPrompt").value.trim(), box = $("charResult"), btn = $("charGenerate");
-  if (prompt.length < 8) { box.textContent = "Décris ton personnage."; return; }
-  btn.disabled = true; box.textContent = "Création du personnage…";
-  const im = document.createElement("img"); im.alt = "Personnage généré"; im.style.cssText = "display:block;width:100%;border-radius:14px;margin-top:12px";
-  im.src = await fetchImage(prompt + ", " + STYLE_PROMPTS[$("charStyle").value], Math.floor(Math.random() * 1e9));
-  box.innerHTML = ""; box.appendChild(im); btn.disabled = false;
+// ---- Mon personnage ----
+let myImg = null, myCut = false;
+function myShow(src) {
+  const p = $("myPrev"); p.style.display = src ? "block" : "none"; myImg = null;
+  if (!src) return p.removeAttribute("src");
+  const im = new Image();
+  im.onload = () => { const c = document.createElement("canvas"); c.width = c.height = 1; const x = c.getContext("2d"); x.drawImage(im, 0, 0, 8, 8, 0, 0, 1, 1); myCut = x.getImageData(0, 0, 1, 1).data[3] < 20; myImg = im; };
+  im.src = p.src = src;
+}
+$("myPick").onclick = () => $("myFile").click();
+$("myFile").onchange = async () => {
+  const f = $("myFile").files[0]; if (!f) return;
+  try {
+    const b = await createImageBitmap(f), k = Math.min(1, 1000 / Math.max(b.width, b.height)), c = document.createElement("canvas");
+    c.width = b.width * k; c.height = b.height * k; c.getContext("2d").drawImage(b, 0, 0, c.width, c.height);
+    const url = c.toDataURL("image/webp", 0.9); myShow(url);
+    localStorage.setItem("cs_mychar", url); $("myMsg").textContent = "Personnage enregistré sur cet appareil.";
+  } catch (e) { $("myMsg").textContent = "Image non enregistrée (illisible ou mémoire pleine)."; }
 };
+$("myDel").onclick = () => { try { localStorage.removeItem("cs_mychar"); } catch (e) {} $("myFile").value = ""; myShow(""); };
+$("myGo").onclick = () => { go("create"); $("c-mode").children[1].click(); };
+try { myShow(localStorage.getItem("cs_mychar") || ""); } catch (e) {}
+const myActive = () => !!myImg && $("myOn").checked && isPro();
+
+// Rendu inspiré de la vidéo modèle : décor, personnage animé, badge, fiche, sous-titres.
+function myFrame(c, W, H, sc, i, p, n, t, dur, mouth) {
+  const u = W / 100, local = p * dur;
+  const font = (px, fam) => { c.font = "900 " + Math.round(px * u) + "px " + (fam || "system-ui,sans-serif"); c.textAlign = "center"; c.textBaseline = "middle"; };
+  const box = (x, y, w, h, r, fill) => { c.fillStyle = fill; c.beginPath(); c.roundRect(x, y, w, h, r); c.fill(); };
+  const [a, b] = [["#8a2d55", "#4b1d45"], ["#4a2d9c", "#2a1c66"], ["#1f6695", "#163d66"]][i % 3];
+  const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, a); g.addColorStop(1, b);
+  c.fillStyle = g; c.fillRect(0, 0, W, H);
+  const punch = 1 + 0.08 * Math.max(0, 1 - local / 0.25) + 0.04 * p;
+  c.save(); c.translate(W / 2, H / 2); c.scale(punch, punch); c.translate(-W / 2, -H / 2);
+  box(-u, H * 0.36, W * 1.02, u, 0, "#52e0ff");
+  box(3 * u, H * 0.4, 22 * u, 36 * u, u, "#17204a");
+  for (let k = 0; k < 8; k++) box((7 + (k % 2) * 9) * u, H * 0.43 + Math.floor(k / 2) * 7 * u, 3 * u, 3 * u, 0, "#ffd35a");
+  ["#ff6b8a", "#ffd02f", "#52e0ff", "#f2f3f7", "#7ddc6f"].forEach((col, k) => box((72 + k * 5) * u, H * 0.47 - (k % 3) * u, 3.5 * u, 10 * u + (k % 3) * u, u / 2, col));
+  box(70 * u, H * 0.47 + 10 * u, 30 * u, 1.5 * u, 0, "#2b1a14");
+  const halo = c.createRadialGradient(W / 2, H * 0.62, 0, W / 2, H * 0.62, W * 0.65);
+  halo.addColorStop(0, "rgba(255,220,170,.28)"); halo.addColorStop(1, "rgba(255,220,170,0)");
+  c.fillStyle = halo; c.fillRect(0, 0, W, H);
+  const k = Math.min(W * 0.86 / myImg.width, H * 0.54 / myImg.height), w = myImg.width * k, h = myImg.height * k;
+  const breath = Math.sin(t * 2.4) * 0.012;
+  c.save(); c.translate(W / 2 + Math.sin(t * 0.9) * u, H * 0.9 - mouth * 2.5 * u);
+  c.rotate(Math.sin(t * 1.7) * 0.015 + mouth * 0.012 * (i % 2 ? 1 : -1));
+  c.scale(1 - breath / 2, 1 + breath + mouth * 0.02);
+  c.shadowColor = "rgba(0,0,0,.45)"; c.shadowBlur = 4 * u;
+  if (!myCut) { box(-w / 2 - u, -h - u, w + 2 * u, h + 2 * u, 5 * u, "#fff"); c.beginPath(); c.roundRect(-w / 2, -h, w, h, 4 * u); c.clip(); }
+  c.drawImage(myImg, -w / 2, -h, w, h); c.restore();
+  box(-u * 5, H * 0.88, W + 10 * u, H * 0.14, 0, "#6b3f2a");
+  for (let k = 0; k < 14; k++) { c.fillStyle = "rgba(255,225,140,.55)"; c.beginPath(); c.arc((k * 37 % 100) * u, H - ((t * 40 + k * 173) % H), u * (0.4 + k % 3 * 0.3), 0, 7); c.fill(); }
+  c.restore();
+  const pop = Math.min(1, local / 0.2), title = String(sc.screen || "").toUpperCase();
+  const step = String(sc.voice).match(/étape\s+(\d+|un|deux|trois|quatre|cinq|six|sept)/i);
+  c.save(); c.translate(W / 2, H * 0.11); c.scale(0.7 + 0.3 * pop, 0.7 + 0.3 * pop);
+  if (i === 0) {
+    c.rotate(-0.06); box(-40 * u, -9 * u, 80 * u, 18 * u, 3 * u, "#fff"); box(-39 * u, -8 * u, 78 * u, 16 * u, 2 * u, "#ff2442");
+    font(8); c.fillStyle = "#fff"; c.fillText(title, 0, 0, 72 * u);
+  } else {
+    const num = { un: 1, deux: 2, trois: 3, quatre: 4, cinq: 5, six: 6, sept: 7 };
+    box(-22 * u, -6 * u, 44 * u, 12 * u, 6 * u, "#ffd02f"); font(6); c.fillStyle = "#17120a";
+    c.fillText(step ? "ÉTAPE " + (num[step[1].toLowerCase()] || step[1]) : i === n - 1 ? "À TOI !" : "POINT " + i, 0, 0);
+    box(-36 * u, 10 * u, 72 * u, 24 * u, 3 * u, "#fff"); box(-36 * u, 10 * u, 72 * u, 7 * u, 3 * u, "#17142a");
+    [0, 1, 2].forEach((d) => box((-32 + d * 3.5) * u, 12.5 * u, 2 * u, 2 * u, u, "#fff"));
+    font(6); c.fillStyle = "#231c3d"; c.fillText(title, 0, 25.5 * u, 66 * u);
+  }
+  c.restore();
+  const words = String(sc.voice).trim().split(/\s+/), total = words.join("").length || 1;
+  const pos = Math.max(0, (local - 0.15) / Math.max(1, dur - 0.5)) * total;
+  let cur = 0; for (let acc = 0; cur < words.length - 1 && (acc += words[cur].length) < pos; cur++);
+  const from = cur - (cur % 3), group = words.slice(from, from + 3).map((x) => x.toUpperCase());
+  font(6.2, "ui-monospace,monospace"); c.textAlign = "left"; c.lineJoin = "round";
+  const space = c.measureText(" ").width, wide = group.reduce((z, x) => z + c.measureText(x).width, 0) + space * (group.length - 1);
+  c.save(); c.translate(W / 2, H * 0.75); const fit = Math.min(1, W * 0.92 / wide); c.scale(fit, fit);
+  let x = -wide / 2;
+  group.forEach((word, k) => { c.lineWidth = 1.8 * u; c.strokeStyle = "#000"; c.strokeText(word, x, 0); c.fillStyle = from + k === cur ? "#ff3b55" : "#fff"; c.fillText(word, x, 0); x += c.measureText(word).width + space; });
+  c.restore();
+}
 
 go("home");
 </script>
