@@ -89,6 +89,7 @@ nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;st
   <button type="button" id="probar" class="ghost" style="width:100%;margin-bottom:10px"></button>
   <h1>Crée ta vidéo</h1>
   <p class="sub">Un titre ou un produit, et tu reçois le script, la vidéo et la légende.</p>
+  <div class="card mybar" style="display:none;align-items:center;gap:12px"><img alt="Mon personnage" style="width:72px;height:96px;object-fit:contain"><b>Mon personnage sera la vedette de ta vidéo</b></div>
   <div class="chips" id="c-mode" style="margin-bottom:14px"></div>
   <div style="margin-bottom:14px">
     <label for="vstyle" style="margin-top:0">Style visuel</label>
@@ -328,6 +329,7 @@ nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;st
 <section class="screen" id="s-provideo">
   <button class="ghost back-home" type="button">← Retour à l’Accueil</button>
   <h1>🎬 Génération Vidéo PRO</h1><p class="sub">Transforme une idée ou ta voix en séquences illustrées.</p>
+  <div class="card mybar" style="display:none;align-items:center;gap:12px"><img alt="Mon personnage" style="width:72px;height:96px;object-fit:contain"><b>Mon personnage sera la vedette de ta vidéo</b></div>
   <div class="card">
     <h2>✨ Scénario Libre → Vidéo Complète</h2>
     <label for="pvIdea">Décris librement ton scénario</label>
@@ -570,7 +572,7 @@ function saveHist(r) {
 function setThumb(d, s) {
   const old = d.querySelector(".th"); if (old) old.remove();
   let el = null;
-  if (s.img) {
+  if (s.img && !myActive()) {
     el = document.createElement("img"); el.alt = ""; el.loading = "lazy";
     // Les images locales blob:/data: sont chargées directement, sans proxy ni crossOrigin.
     el.onerror = () => el.remove(); el.src = s.img;
@@ -657,6 +659,7 @@ $("go").onclick = async () => {
     if (!r.ok) throw new Error(d.error || "Erreur.");
     if (S.ad) d.caption = (d.caption + " #pub").trim();
     d.product = $("product").value.trim(); d.date = new Date().toLocaleDateString("fr-FR"); d.lang = S.lang; d.vstyle = $("vstyle").value; applyCustomMedia(d);
+    if (myActive()) d.scenes.forEach((s) => { s.img = s.video = ""; });
     show(d);
     if (d.vstyle !== "video") loadImgs(d);
     const h = store.get("hist", []); h.unshift(d); store.set("hist", h.slice(0, 30));
@@ -1498,6 +1501,7 @@ async function loadVid(src) {
 }
 // Renvoie, pour chaque scène, { kind: "vid" | "img", el } ou null
 async function loadImgs(r) {
+  if (myActive()) return r.scenes.map(() => null);
   const out = new Array(r.scenes.length).fill(null);
   let next = 0;
   const worker = async () => {
@@ -1881,6 +1885,7 @@ $("cgo").onclick = async () => {
     if (!r.ok) throw new Error(d.error || "Erreur.");
     if (S.ad && d.caption) d.caption = (d.caption + " #pub").trim();
     d.product = $("ctitle").value.trim() || txt.slice(0, 40); d.date = new Date().toLocaleDateString("fr-FR"); d.lang = S.lang; d.vstyle = $("vstyle").value; applyCustomMedia(d);
+    if (myActive()) d.scenes.forEach((s) => { s.img = s.video = ""; });
     show(d);
     if (d.vstyle !== "video") loadImgs(d);
     const hs = store.get("hist", []); hs.unshift(d); store.set("hist", hs.slice(0, 30));
@@ -2412,7 +2417,7 @@ async function showScenes(scenes) {
   const worker = async () => {
     while (next < scenes.length) {
       const i = next++;
-      if (photos[i]) scenes[i].show(await fileUrl(photos[i])); else await scenes[i].load();
+      if (myActive()) scenes[i].show($("myPrev").src); else if (photos[i]) scenes[i].show(await fileUrl(photos[i])); else await scenes[i].load();
       $("pvStatus").textContent = "Illustrations : " + (++done) + "/" + scenes.length;
     }
   };
@@ -2526,6 +2531,11 @@ $("pvExport").onclick = async () => {
     const draw = (t) => {
       let i = 0, start = 0;
       while (i < lengths.length - 1 && t >= start + lengths[i]) start += lengths[i++];
+      if (myActive()) {
+        const text = pvScenes[i].narration;
+        myFrame(x, 720, 1280, { voice: text, screen: text.split(/\s+/).slice(0, 4).join(" ") }, i, Math.min(1, (t - start) / lengths[i]), lengths.length, t, lengths[i], level(audio, t));
+        return;
+      }
       const im = imgs[i], scale = Math.max(720 / im.width, 1280 / im.height) * (1 + 0.08 * Math.min(1, (t - start) / lengths[i]));
       x.drawImage(im, (720 - im.width * scale) / 2, (1280 - im.height * scale) / 2, im.width * scale, im.height * scale);
       // Sous-titres par groupes de 8 mots, au rythme de la scène.
@@ -2552,7 +2562,7 @@ function myShow(src) {
   const p = $("myPrev"); p.style.display = src ? "block" : "none"; myImg = null;
   if (!src) return p.removeAttribute("src");
   const im = new Image();
-  im.onload = () => { const c = document.createElement("canvas"); c.width = c.height = 1; const x = c.getContext("2d"); x.drawImage(im, 0, 0, 8, 8, 0, 0, 1, 1); myCut = x.getImageData(0, 0, 1, 1).data[3] < 20; myImg = im; };
+  im.onload = () => { const c = document.createElement("canvas"); c.width = c.height = 1; const x = c.getContext("2d"); x.drawImage(im, 0, 0, 8, 8, 0, 0, 1, 1); myCut = x.getImageData(0, 0, 1, 1).data[3] < 20; myImg = im; myBar(); };
   im.src = p.src = src;
 }
 $("myPick").onclick = () => $("myFile").click();
@@ -2565,10 +2575,16 @@ $("myFile").onchange = async () => {
     localStorage.setItem("cs_mychar", url); $("myMsg").textContent = "Personnage enregistré sur cet appareil.";
   } catch (e) { $("myMsg").textContent = "Image non enregistrée (illisible ou mémoire pleine)."; }
 };
-$("myDel").onclick = () => { try { localStorage.removeItem("cs_mychar"); } catch (e) {} $("myFile").value = ""; myShow(""); };
-$("myGo").onclick = () => { go("create"); $("c-mode").children[1].click(); };
+$("myDel").onclick = () => { try { localStorage.removeItem("cs_mychar"); } catch (e) {} $("myFile").value = ""; myShow(""); myBar(); };
+$("myGo").onclick = () => { go("create"); $("c-mode").children[1].click(); myBar(); $("custom-script").focus({ preventScroll: true }); };
+$("myOn").onchange = () => { try { localStorage.setItem("cs_myon", $("myOn").checked ? "1" : "0"); } catch (e) {} myBar(); };
+try { $("myOn").checked = localStorage.getItem("cs_myon") !== "0"; } catch (e) {}
 try { myShow(localStorage.getItem("cs_mychar") || ""); } catch (e) {}
-const myActive = () => !!myImg && $("myOn").checked && isPro();
+const myActive = () => !!myImg && $("myOn").checked;
+function myBar() {
+  const on = myActive();
+  document.querySelectorAll(".mybar").forEach((d) => { d.style.display = on ? "flex" : "none"; if (on) d.querySelector("img").src = $("myPrev").src; });
+}
 
 // Rendu inspiré de la vidéo modèle : décor, personnage animé, badge, fiche, sous-titres.
 function myFrame(c, W, H, sc, i, p, n, t, dur, mouth) {
