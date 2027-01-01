@@ -87,7 +87,7 @@ nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;st
 
 <section class="screen on" id="s-create"><div class="stabs"><button data-go="create">Script & Voix</button><button data-go="dub">Doublage / Monteur IA</button></div>
   <button type="button" id="probar" class="ghost" style="width:100%;margin-bottom:10px"></button>
-  <h1>Crée ta vidéo</h1>
+  <h1>Crée ta vidéo</h1><div class="meta" style="text-align:left">Version 4</div>
   <p class="sub">Un titre ou un produit, et tu reçois le script, la vidéo et la légende.</p>
   <div class="card mybar" style="display:none;align-items:center;gap:12px"><img alt="Mon personnage" style="width:72px;height:96px;object-fit:contain"><b>Mon personnage sera la vedette de ta vidéo</b></div>
   <div class="chips" id="c-mode" style="margin-bottom:14px"></div>
@@ -328,7 +328,7 @@ nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;st
 
 <section class="screen" id="s-provideo">
   <button class="ghost back-home" type="button">← Retour à l’Accueil</button>
-  <h1>🎬 Génération Vidéo PRO</h1><p class="sub">Transforme une idée ou ta voix en séquences illustrées.</p>
+  <h1>🎬 Génération Vidéo PRO</h1><div class="meta" style="text-align:left">Version 4</div><p class="sub">Transforme une idée ou ta voix en séquences illustrées.</p>
   <div class="card mybar" style="display:none;align-items:center;gap:12px"><img alt="Mon personnage" style="width:72px;height:96px;object-fit:contain"><b>Mon personnage sera la vedette de ta vidéo</b></div>
   <div class="card">
     <h2>✨ Scénario Libre → Vidéo Complète</h2>
@@ -572,7 +572,8 @@ function saveHist(r) {
 function setThumb(d, s) {
   const old = d.querySelector(".th"); if (old) old.remove();
   let el = null;
-  if (s.img && !myActive()) {
+  if (myActive()) { el = document.createElement("img"); el.alt = "Mon personnage"; el.src = $("myPrev").src; }
+  else if (s.img) {
     el = document.createElement("img"); el.alt = ""; el.loading = "lazy";
     // Les images locales blob:/data: sont chargées directement, sans proxy ni crossOrigin.
     el.onerror = () => el.remove(); el.src = s.img;
@@ -2374,6 +2375,8 @@ function canvasArt(seed) {
   return c.toDataURL("image/jpeg", 0.92);
 }
 async function fetchImage(prompt, seed) {
+  await myReady;
+  if (myActive()) return $("myPrev").src;
   try {
     const r = await fetch("/api/image", { method: "POST", headers: hdr(), signal: AbortSignal.timeout(58000), body: JSON.stringify({ mode: "image", prompt, seed }) });
     const d = await r.json();
@@ -2402,6 +2405,12 @@ function makeSceneCard(scene, i, host) {
   file.onchange = async () => { if (!file.files[0]) return; version++; show(await fileUrl(file.files[0])); regen.disabled = false; img.style.opacity = 1; };
   card.append(img, title, txt, regen, own, file); host.appendChild(card);
   scene.show = show;
+  scene.preview = (k, n) => {
+    const c = document.createElement("canvas"); c.width = 360; c.height = 640;
+    const text = scene.narration || "";
+    myFrame(c.getContext("2d"), 360, 640, { voice: text, screen: text.split(/\s+/).slice(0, 4).join(" ") }, k, 0.3, n, 1, 4, 0);
+    img.src = c.toDataURL("image/jpeg", 0.85); regen.style.display = own.style.display = "none";
+  };
 }
 let pvBusy = false;
 async function showScenes(scenes) {
@@ -2410,6 +2419,7 @@ async function showScenes(scenes) {
   $("pvCanvas").style.display = "block"; $("pvExport").style.display = "block";
   $("pvOut").style.display = "none"; $("pvDownload").style.display = "none";
   host.scrollIntoView({ behavior: "smooth" });
+  await myReady;
   const photos = Array.from($("pvMedia").files || []).filter((f) => f.type.startsWith("image/"));
   pvBusy = true;
   let next = 0, done = 0;
@@ -2417,7 +2427,7 @@ async function showScenes(scenes) {
   const worker = async () => {
     while (next < scenes.length) {
       const i = next++;
-      if (myActive()) scenes[i].show($("myPrev").src); else if (photos[i]) scenes[i].show(await fileUrl(photos[i])); else await scenes[i].load();
+      if (myActive()) { scenes[i].show($("myPrev").src); scenes[i].preview(i, scenes.length); } else if (photos[i]) scenes[i].show(await fileUrl(photos[i])); else await scenes[i].load();
       $("pvStatus").textContent = "Illustrations : " + (++done) + "/" + scenes.length;
     }
   };
@@ -2557,12 +2567,13 @@ $("pvExport").onclick = async () => {
   finally { btn.disabled = false; }
 };
 // ---- Mon personnage ----
-let myImg = null, myCut = false;
+let myImg = null, myCut = false, myReady = Promise.resolve();
 function myShow(src) {
   const p = $("myPrev"); p.style.display = src ? "block" : "none"; myImg = null;
   if (!src) return p.removeAttribute("src");
   const im = new Image();
-  im.onload = () => { const c = document.createElement("canvas"); c.width = c.height = 1; const x = c.getContext("2d"); x.drawImage(im, 0, 0, 8, 8, 0, 0, 1, 1); myCut = x.getImageData(0, 0, 1, 1).data[3] < 20; myImg = im; myBar(); };
+  let done; myReady = new Promise((r) => { done = r; }); im.onerror = () => done();
+  im.onload = () => { const c = document.createElement("canvas"); c.width = c.height = 1; const x = c.getContext("2d"); x.drawImage(im, 0, 0, 8, 8, 0, 0, 1, 1); myCut = x.getImageData(0, 0, 1, 1).data[3] < 20; myImg = im; myBar(); done(); };
   im.src = p.src = src;
 }
 $("myPick").onclick = () => $("myFile").click();
@@ -2591,7 +2602,7 @@ function myFrame(c, W, H, sc, i, p, n, t, dur, mouth) {
   const u = W / 100, local = p * dur;
   const font = (px, fam) => { c.font = "900 " + Math.round(px * u) + "px " + (fam || "system-ui,sans-serif"); c.textAlign = "center"; c.textBaseline = "middle"; };
   const box = (x, y, w, h, r, fill) => { c.fillStyle = fill; c.beginPath(); c.roundRect(x, y, w, h, r); c.fill(); };
-  const [a, b] = [["#8a2d55", "#4b1d45"], ["#4a2d9c", "#2a1c66"], ["#1f6695", "#163d66"]][i % 3];
+  const [a, b] = [["#8a2d55", "#4b1d45"], ["#4a2d9c", "#2a1c66"], ["#1f6695", "#163d66"], ["#1d7a5f", "#12453f"], ["#a8562a", "#5a2a22"], ["#5b3b8c", "#1c2450"]][i % 6];
   const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, a); g.addColorStop(1, b);
   c.fillStyle = g; c.fillRect(0, 0, W, H);
   const punch = 1 + 0.08 * Math.max(0, 1 - local / 0.25) + 0.04 * p;
@@ -2606,7 +2617,12 @@ function myFrame(c, W, H, sc, i, p, n, t, dur, mouth) {
   c.fillStyle = halo; c.fillRect(0, 0, W, H);
   const k = Math.min(W * 0.86 / myImg.width, H * 0.54 / myImg.height), w = myImg.width * k, h = myImg.height * k;
   const breath = Math.sin(t * 2.4) * 0.012;
-  c.save(); c.translate(W / 2 + Math.sin(t * 0.9) * u, H * 0.9 - mouth * 2.5 * u);
+  c.save();
+  // 0 : plan moyen, 1 : zoom visage, 2 : travelling gauche, 3 : travelling droite.
+  const shot = i % 4;
+  if (shot === 1) { const z = 1.55 + 0.1 * p; c.translate(W / 2, H * 0.52); c.scale(z, z); c.translate(-W / 2, -(H * 0.9 - h * 0.76)); }
+  if (shot > 1) { c.translate((shot === 2 ? 1 : -1) * (0.5 - p) * 24 * u, 0); }
+  c.translate(W / 2 + Math.sin(t * 0.9) * u, H * 0.9 - mouth * 2.5 * u);
   c.rotate(Math.sin(t * 1.7) * 0.015 + mouth * 0.012 * (i % 2 ? 1 : -1));
   c.scale(1 - breath / 2, 1 + breath + mouth * 0.02);
   c.shadowColor = "rgba(0,0,0,.45)"; c.shadowBlur = 4 * u;
